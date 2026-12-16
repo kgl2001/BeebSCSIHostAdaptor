@@ -6,6 +6,7 @@ adaptor. They run on a BBC Micro or Master 128.
 | Program | What it does |
 |---|---|
 | HDFORM | Prepares a drive for ADFS |
+| HDCOPY | Copies a whole ADFS drive, or a directory tree, to another |
 | SCSIDIAG | Sends SCSI commands straight to a drive, bypassing ADFS |
 | RDTEST | Read stress test through ADFS |
 
@@ -14,11 +15,12 @@ adaptor. They run on a BBC Micro or Master 128.
 - `SCSIUtils.ssd`: a DFS disc image with all three programs, for an
   emulator, Gotek or similar. DFS names are limited to seven characters,
   so SCSIDIAG is called **SDIAG** on the disc.
-- `HDFORM`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
+- `HDFORM`, `HDCOPY`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
   files for transfer tools.
 - `*.bas.txt`: plain-text listings of the same programs.
 
-Load with `CHAIN "HDFORM"` (or `CHAIN "SDIAG"`, `CHAIN "RDTEST"`).
+Load with `CHAIN "HDFORM"` (or `CHAIN "HDCOPY"`, `CHAIN "SDIAG"`,
+`CHAIN "RDTEST"`).
 
 ## HDFORM
 
@@ -42,6 +44,46 @@ ALL DATA ON THE DRIVE IS LOST.
 
 The size comes from READ CAPACITY where the drive supports it, which
 gives the right answer for large drives where MODE SENSE doesn't.
+
+## HDCOPY
+
+Copies a whole ADFS drive, or one directory and everything below it, to
+another drive or directory. It copies files and directories one by one
+through ADFS (not sector by sector), and keeps:
+
+- load and exec addresses,
+- file and directory attributes, including locks,
+- directory titles (and so the disc title),
+- the boot option (`*OPT 4`), when copying a whole drive.
+
+It asks for:
+
+- **Source:** `:0` for the whole of drive 0, or a directory such as
+  `:0.$.GAMES`.
+- **Target:** `:1` for the whole of drive 1, or a directory such as
+  `:1.$.GAMES`. A target directory that doesn't exist is created; its
+  parent must exist.
+- **Verify:** if Y, each file is read back after copying and compared with
+  the source. This makes the copy slower.
+
+The target must be empty: HDCOPY refuses to start if the target drive or
+directory already has anything in it, and nothing is changed. Prepare an
+empty target drive with HDFORM first. It also refuses a target inside the
+source. The source and target can be on the same drive.
+
+Notes:
+
+- Files with the **E** (execute only) attribute can't be read through
+  ADFS, so they aren't copied. HDCOPY lists them and gives a count at the
+  end.
+- A file without **R** (read) access is given R briefly so it can be read,
+  then its attributes are put back. This is the only change HDCOPY makes
+  to the source.
+- It runs in MODE 7, and uses the free memory as a copy buffer. Files
+  larger than the buffer are copied in pieces.
+- Copying runs at roughly a second per file, depending on the drives.
+- If an error stops the copy (for example "Disc full"), HDCOPY reports it
+  with the file it was copying, and the target is left incomplete.
 
 ## SCSIDIAG
 

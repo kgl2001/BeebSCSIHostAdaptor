@@ -1,0 +1,246 @@
+10 REM HDFORM: prepare SCSI drive for ADFS
+20 *FADFS
+30 DIM X% 20,B% 255,C% 15,V% 255,cdb% 15,raw% 63,code% 240
+40 Y%=X% DIV 256
+45 K%=FALSE
+50 ON ERROR PRINT:REPORT:PRINT " at line ";ERL:PROCquit
+70 PRINT "ADFS hard drive formatter"'
+80 INPUT "Drive (0-3) ";D%
+90 IF D%<0 OR D%>3 PRINT "Drive 0-3 only":PROCquit
+100 PRINT "Drive ";D%;": ";:PROCinquiry
+105 PROCstart
+106 PROCmode
+110 PROCsense:IF R% PRINT "Can't read the drive's settings":PROCquit
+120 PRINT "Sector size: ";L%;" bytes"
+130 PRINT "Sectors    : ";N%
+140 F%=(L%<>256)
+150 IF F% PRINT "Needs a low-level format":PRINT "to 256-byte sectors."
+160 IF NOT F% PRINT "Already 256-byte sectors.":F%=FNyes("Low-level format anyway")
+170 PRINT '"ALL DATA ON DRIVE ";D%;" WILL BE LOST."
+180 IF NOT FNyes("Continue") PROCquit
+190 IF F% PROCformat
+200 PROCsense:IF R% OR L%<>256 PRINT "Drive isn't using 256-byte sectors":PROCquit
+210 S%=N%:IF S%=0 PRINT "Finding the size...":S%=FNfindsize
+220 IF S%>&1FFFFF S%=&1FFFFF:PRINT "Using the first 512MB (ADFS limit)"
+230 IF S%<16 PRINT "Drive too small (";S%;" sectors)":PROCquit
+240 PRINT "ADFS size: ";S%;" sectors"
+250 PRINT "           (";S% DIV 4;"K)"
+260 PRINT "Writing free space map":PROCfsm(S%)
+270 PRINT "Writing root directory":PROCroot
+280 PRINT "Written and verified."
+290 OSCLI "MOUNT "+STR$D%:OSCLI "CAT"
+300 END
+310 :
+320 REM 6-byte SCSI command; R%=0 if OK
+330 DEF PROCcmd(O%,P%,Q%,T%,U%,A%)
+340 K%=TRUE:?X%=0:X%!1=A%:X%?5=O%:X%?6=P% OR D%*32
+350 X%?7=Q%:X%?8=T%:X%?9=U%:X%?10=0:X%!11=0
+360 A%=&72:CALL &FFF1:R%=?X%
+370 ENDPROC
+380 :
+390 DEF PROCinquiry
+400 LOCAL I%:FOR I%=0 TO 35:B%?I%=32:NEXT
+410 PROCcmd(&12,0,0,0,36,B%)
+420 IF R% PRINT "(no INQUIRY reply)":ENDPROC
+430 inq$="":FOR I%=8 TO 35:inq$=inq$+CHR$(B%?I%):IF B%?I%>31 AND B%?I%<127 VDU B%?I%
+440 NEXT:PRINT
+450 ENDPROC
+455 :
+456 REM Clear any unit attention with our own REQUEST
+457 REM SENSE first: ADFS hangs on an error from drives
+458 REM that send no sense data for its length-0 request
+459 DEF PROCstart
+460 PRINT "Starting drive..."
+461 PROCcmd(3,0,0,0,4,C%):PROCcmd(&1B,0,0,0,1,C%)
+462 ENDPROC
+463 :
+470 REM L%=sector size, N%=sectors
+480 DEF PROCsense
+490 LOCAL I%:FOR I%=0 TO 11:B%?I%=0:NEXT
+500 PROCcmd(&1A,0,0,0,12,B%)
+510 IF R% ENDPROC
+520 IF B%?3<8 R%=-1:ENDPROC
+530 N%=B%?5*65536+B%?6*256+B%?7
+540 L%=B%?9*65536+B%?10*256+B%?11
+542 REM READ CAPACITY: MODE SENSE gives only
+543 REM 24 bits, so wraps on drives over 4GB
+544 PROCcmd(&25,0,0,0,0,B%):IF R%=0 N%=((B%?0*256+B%?1)*256+B%?2)*256+B%?3+1
+545 R%=0
+550 ENDPROC
+560 :
+570 DEF PROCformat
+580 C%!0=&08000000:C%!4=0:C%!8=&00010000
+590 PROCcmd(&15,&10,0,0,12,C%)
+600 IF R% PROCcmd(&15,0,0,0,12,C%)
+610 IF R% PRINT "Drive won't take 256-byte sectors":PROCquit
+620 PRINT "Formatting - this can take"'"several minutes..."
+630 PROCcmd(&04,0,0,0,0,C%)
+640 IF R% PRINT "Format failed, error &";~R%:PROCquit
+650 ENDPROC
+660 :
+670 REM size by binary search
+680 DEF FNfindsize
+690 LOCAL L%,H%,M%:L%=0:H%=&200000
+700 REPEAT M%=(L%+H%) DIV 2
+710 PROCcmd(8,M% DIV 65536,(M% DIV 256) AND 255,M% AND 255,1,B%)
+720 IF R% H%=M% ELSE L%=M%
+730 UNTIL H%-L%<2
+740 =L%+1
+750 :
+760 DEF PROCfsm(S%)
+770 PROCclear:B%?0=7
+780 B%?&FC=S% AND 255:B%?&FD=(S% DIV 256) AND 255:B%?&FE=S% DIV 65536
+790 PROCwrite(0)
+800 S%=S%-7:PROCclear
+810 B%?0=S% AND 255:B%?1=(S% DIV 256) AND 255:B%?2=S% DIV 65536
+820 B%?&FE=3:PROCwrite(1)
+830 ENDPROC
+840 :
+850 DEF PROCroot
+860 PROCclear:B%!1=&6F677548:B%?255=0:PROCwrite(2)
+870 PROCclear:PROCwrite(3):PROCwrite(4):PROCwrite(5)
+880 B%!&FB=&6F677548:$(B%+&CC)="$":$(B%+&D9)="$":B%?&D6=2
+890 PROCwrite(6)
+900 ENDPROC
+910 :
+920 REM write sector S% from B%, read back
+930 DEF PROCwrite(S%)
+940 LOCAL I%
+950 IF S%<2 B%?&FF=FNsum(B%)
+960 PROCcmd(&0A,0,0,S%,1,B%)
+970 IF R% PRINT "Write failed, error &";~R%:PROCquit
+980 FOR I%=0 TO 252 STEP 4:V%!I%=NOT B%!I%:NEXT
+990 PROCcmd(8,0,0,S%,1,V%)
+1000 IF R% PRINT "Read back failed, error &";~R%:PROCquit
+1010 FOR I%=0 TO 252 STEP 4
+1020 IF V%!I%<>B%!I% PRINT "Read back differs: sector ";S%:PRINT "byte &";~I%;", buffer &";~B%:PROCquit
+1030 NEXT
+1040 ENDPROC
+1050 :
+1060 DEF PROCclear
+1070 LOCAL I%:FOR I%=0 TO 252 STEP 4:B%!I%=0:NEXT
+1080 ENDPROC
+1090 :
+1100 REM ADFS map checksum of sector at A%
+1110 DEF FNsum(A%)
+1120 LOCAL S%,C%,I%:S%=255:C%=0
+1130 FOR I%=254 TO 0 STEP -1:S%=S%+A%?I%+C%:C%=S% DIV 256:S%=S% AND 255:NEXT
+1140 =S%
+1150 :
+1160 DEF FNyes(Q$)
+1170 LOCAL K$:PRINT Q$;" (Y/N)? ";
+1180 REPEAT K$=GET$:UNTIL INSTR("YyNn",K$)
+1190 PRINT K$:=INSTR("Yy",K$)>0
+1200 :
+1210 REM OSWORD &72 after *FADFS leaves ADFS
+1220 REM thinking drive 0 is mounted: remount
+1230 DEF PROCquit
+1240 IF NOT K% END
+1250 K%=FALSE:ON ERROR PRINT "(drive ";D%;" can't be mounted)":END
+1260 OSCLI "MOUNT "+STR$D%
+1270 END
+1280 :
+1290 REM Some drives (Fujitsu M1603S) send no
+1300 REM error details when asked for 0 bytes,
+1310 REM as ADFS 1.30 does, so any disc error
+1320 REM hangs ADFS. In SCSI-1 mode they send 4.
+1330 DEF PROCmode
+1340 IF FNsense0 ENDPROC
+1350 PRINT '"This drive sends no error details"
+1360 PRINT "when ADFS asks for them, so any disc"
+1370 PRINT "error would hang ADFS. Setting it to"
+1380 PRINT "SCSI-1 mode (saved in the drive)"
+1390 PRINT "fixes that."
+1400 IF NOT FNyes("Set SCSI-1 mode") PRINT "Left as it is."':ENDPROC
+1410 PRINT "HDFORM needs to reach the drive"
+1420 PRINT "directly for this."
+1430 INPUT "Adaptor (0=&FC40, 1=&FC44) ";ha%
+1440 INPUT "SCSI ID (0-7) ";id%
+1450 INPUT "LUN (0-7) ";lun%
+1460 ha%=&FC40+4*ha%:PROCasm
+1470 REM same drive as ADFS's? compare INQUIRY
+1480 PROCraw(&12,0,36)
+1490 IF ?&7A=4 PROCstuck
+1495 IF FNrawok=FALSE PRINT "No reply there - nothing changed"':ENDPROC
+1500 r$="":FOR I%=8 TO 35:r$=r$+CHR$(raw%?I%):NEXT
+1510 IF r$<>inq$ PRINT "A different drive is there -":PRINT "nothing changed"':ENDPROC
+1520 PROCraw(&40,1,0)
+1530 IF FNrawok=FALSE PRINT "The drive refused the change.":PRINT "Use a jumper if it has one."':ENDPROC
+1540 PROCcmd(3,0,0,0,4,B%):REM clear any unit attention
+1550 IF FNsense0 PRINT "Drive now in SCSI-1 mode."' ELSE PRINT "Changed, but still no error details."'
+1560 ENDPROC
+1570 :
+1580 REM TRUE if REQUEST SENSE (length 0) sends
+1590 REM data. Safe through ADFS: a plain command
+1600 DEF FNsense0
+1610 LOCAL I%,F%:FOR I%=0 TO 3:B%?I%=&AA:NEXT
+1620 PROCcmd(3,0,0,0,0,B%)
+1630 IF R% THEN =TRUE
+1640 F%=FALSE:FOR I%=0 TO 3:IF B%?I%<>&AA F%=TRUE
+1650 NEXT:=F%
+1660 :
+1670 REM a 6-byte (O%<&20) or 10-byte command
+1680 REM straight to the adaptor, with timeouts:
+1690 REM INQUIRY (len L%) or CHANGE DEFINITION
+1700 REM to SCSI-1, saved (V%=1)
+1710 DEF PROCraw(O%,V%,L%)
+1720 LOCAL I%:FOR I%=0 TO 9:cdb%?I%=0:NEXT
+1730 cdb%?0=O%:cdb%?1=lun%*32
+1740 IF O%<&20 cdb%?4=L%:?&77=6 ELSE cdb%?2=V%:cdb%?3=1:?&77=10
+1750 CALL go
+1760 ENDPROC
+1770 :
+1780 DEF FNrawok
+1790 =?&7A=0 AND (?&7D AND 1)=1 AND ?&79=0
+1800 :
+1810 REM &72 data count, &76 command bytes sent,
+1820 REM &77 command length, &79 status, &7A end
+1830 REM (0 bus free, 1 timeout, 2 odd phase,
+1840 REM 3 busy, 4 no answer), &7B message,
+1850 REM &7C status reg, &7D 1 status 2 message
+1860 DEF PROCasm
+1870 LOCAL Q%:FOR Q%=0 TO 2 STEP 2
+1880 P%=code%
+1890 [OPT Q%
+1900 .go LDA #0:STA &72:STA &76:STA &7A:STA &7D
+1910 STA &74:STA &75
+1920 .s1 LDA ha%+1:STA &7C:AND #2:BEQ sfree
+1930 INC &74:BNE s1:INC &75:BNE s1:LDA #3:STA &7A:RTS
+1940 .sfree LDA #2^id%:STA ha%:STA ha%+2
+1950 LDA #0:STA &74:STA &75
+1960 .s2 LDA ha%+1:AND #2:BNE sok
+1970 INC &74:BNE s2:INC &75:BNE s2
+1980 LDA #0:STA ha%:LDA #4:STA &7A:RTS
+1990 .sok LDX #0
+2000 .wait LDA #0:STA &74:STA &75
+2010 .w1 LDA ha%+1:STA &7C:AND #&22:CMP #2:BNE got
+2020 INC &74:BNE w1:INC &75:BNE w1
+2030 LDA #1:STA &7A:RTS
+2040 .got LDA &7C:AND #2:BNE busy:RTS
+2050 .busy LDA &7C:AND #&C1
+2060 CMP #&80:BEQ cmd
+2070 CMP #&40:BEQ din
+2080 CMP #&C0:BEQ stat
+2090 CMP #&C1:BEQ msg
+2100 CMP #0:BEQ dout
+2110 LDA #2:STA &7A:RTS
+2120 .cmd CPX &77:BCS extra
+2130 LDA cdb%,X:STA ha%:INX:STX &76:JMP wait
+2140 .extra LDA #0:STA ha%:JMP wait
+2150 .din LDA ha%:LDY &72:CPY #64:BCS cnt
+2160 STA raw%,Y
+2170 .cnt INC &72:JMP wait
+2180 .stat LDA ha%:STA &79:LDA &7D:ORA #1:STA &7D:JMP wait
+2190 .msg LDA ha%:STA &7B:LDA &7D:ORA #2:STA &7D:JMP wait
+2200 .dout LDA #0:STA ha%:JMP wait
+2210 ]:NEXT
+2220 ENDPROC
+2230 :
+2240 REM nothing answered: the adaptor keeps
+2250 REM SEL on until a drive answers or BREAK
+2260 DEF PROCstuck
+2270 PRINT "No drive at that SCSI ID."
+2280 PRINT "Press BREAK before using ADFS again:"
+2290 PRINT "the adaptor is still trying to select"
+2300 PRINT "it. Nothing was changed."
+2310 K%=FALSE:END

@@ -1,0 +1,101 @@
+(footprint "NetTie-2_THT_Pad0.3mm"
+	(version 20240108)
+	(generator "pcbnew")
+	(generator_version "8.0")
+	(layer "F.Cu")
+	(descr "Net tie, 2 pin, 0.3mm round THT pads")
+	(tags "net tie")
+	(property "Reference" "REF**"
+		(at 0.6 -1.3 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "455e361b-82d8-43a4-ae96-25ba72dca5b6")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "NetTie-2_THT_Pad0.3mm"
+		(at 0.6 1.3 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "1e38ba8a-f6c4-4bcc-93ef-0f245b28d883")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Footprint" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "94e8fb06-dcf2-4633-9316-32dfd07b441d")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "f4433fff-999a-4ce4-ba63-64c5a6b48036")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "2b593804-d54b-4ff7-96f2-2c07182f8495")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr exclude_from_pos_files exclude_from_bom allow_missing_courtyard)
+	(net_tie_pad_groups "1, 2")
+	(fp_poly
+		(pts
+			(xy 0 -0.3) (xy 2.54 -0.3) (xy 2.54 0.3) (xy 0 0.3)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(fill solid)
+		(layer "B.Cu")
+		(uuid "ea3280ee-f123-44f0-938c-4272c50ce259")
+	)
+	(pad "1" thru_hole oval
+		(at 0 0 90)
+		(size 1.7 1.7)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "2d34263c-befe-43aa-9b94-dfb884802380")
+	)
+	(pad "2" thru_hole oval
+		(at 2.54 0 90)
+		(size 1.7 1.7)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "73b15771-aa5d-42ab-98ed-7c5fae3cefc1")
+	)
+)

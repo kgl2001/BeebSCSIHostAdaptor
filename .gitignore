@@ -1,0 +1,17 @@
+# Xilinx ISE build output and project state
+build/
+*.gise
+iseconfig/
+_xmsgs/
+
+# KiCad
+*.kicad_prl
+fp-info-cache
+*-backups/
+*.lck
+*.bak
+~$*
+
+# Local folders not for upload
+Junk/
+Retired/

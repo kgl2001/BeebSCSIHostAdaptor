@@ -9,7 +9,9 @@ For the older boards for Host Adaptor Rev 02, see
 
 ## Host interface boards
 
-These fit at the host adaptor end of the SCSI cable.
+A host interface board plugs into the host adaptor's 50 pin header and
+straight into the first drive, holding the adaptor in place on top of the
+drive. Its box header takes a 50 pin SCSI cable to any further drives.
 
 | Folder | Revisions | Termination | Notes |
 |---|---|---|---|
@@ -25,7 +27,9 @@ Adaptor Rev 02 and Rev 03+.
 
 ## Drive adaptor boards
 
-These fit at the drive end of the SCSI cable.
+These are for further drives on the chain. The SCSI cable from the host
+interface board plugs into the drive adaptor's box header, and the board
+plugs into the drive. 50 pin drives can take the cable directly.
 
 | Folder | Revisions | Termination | Notes |
 |---|---|---|---|

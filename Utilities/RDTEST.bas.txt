@@ -1,0 +1,41 @@
+10 REM RDTEST: repeated SCSI reads, report bad bytes
+20 *FADFS
+30 DIM X% 20,R% 1279,T% 1279
+40 Y%=X% DIV 256
+50 INPUT "Drive (0-3) ";D%
+60 INPUT "Start sector (hex) ";S$:S%=EVAL("&"+S$)
+70 INPUT "Passes ";P%
+80 PROCread(R%):IF E% PRINT "First read failed, error &";~E%:GOTO 235
+90 B%=0:F%=0:O%=0:Z%=0
+100 FOR N%=1 TO P%
+110 FOR I%=0 TO 1276 STEP 4:T%!I%=NOT R%!I%:NEXT
+120 PROCread(T%)
+130 IF E% F%=F%+1:PRINT "Pass ";N%;": error &";~E%:GOTO 190
+140 FOR I%=0 TO 1276 STEP 4
+150 IF T%!I%<>R%!I% PROCdiff(I%)
+160 NEXT
+170 IF N% MOD 10=0 PRINT "Pass ";N%;", bad bytes ";B%
+190 NEXT
+200 PRINT '"Passes: ";P%;", read errors: ";F%
+210 PRINT "Bad bytes: ";B%
+220 PRINT "Bits wrongly 1 (OR): &";~O%
+230 PRINT "Bits wrongly 0 (OR): &";~Z%
+235 REM OSWORD &72 after *FADFS leaves ADFS
+236 REM thinking drive 0 is mounted: remount
+237 OSCLI "MOUNT "+STR$D%
+240 END
+250 :
+260 DEF PROCread(M%)
+270 ?X%=0:X%!1=M%:X%?5=8:X%?6=(S% DIV 65536) OR D%*32
+280 X%?7=(S% DIV 256) AND 255:X%?8=S% AND 255
+290 X%?9=5:X%?10=0:X%!11=0
+300 A%=&72:CALL &FFF1:E%=?X%
+310 ENDPROC
+320 :
+330 DEF PROCdiff(I%)
+340 LOCAL J%,G%,W%
+350 FOR J%=I% TO I%+3
+360 G%=R%?J%:W%=T%?J%
+370 IF G%<>W% B%=B%+1:O%=O% OR (W% AND NOT G%):Z%=Z% OR (G% AND NOT W%):IF B%<=20 PRINT "Pass ";N%;" sector ";S%+J% DIV 256;" byte &";~J% MOD 256;": &";~G%;" read &";~W%
+380 NEXT
+390 ENDPROC

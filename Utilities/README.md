@@ -79,8 +79,12 @@ Notes:
 - A file without **R** (read) access is given R briefly so it can be read,
   then its attributes are put back. This is the only change HDCOPY makes
   to the source.
-- It runs in MODE 7, and uses the free memory as a copy buffer. Files
-  larger than the buffer are copied in pieces.
+- It runs in MODE 7, and uses the free memory as a copy buffer (about
+  6.5K on a BBC B with ADFS). Files larger than the buffer are copied in
+  pieces. On a 6502 second processor the buffer is much larger, which
+  speeds up large files.
+- Directories can be nested about 40 levels deep; deeper than that it
+  stops with "No room".
 - Copying runs at roughly a second per file, depending on the drives.
 - If an error stops the copy (for example "Disc full"), HDCOPY reports it
   with the file it was copying, and the target is left incomplete.

@@ -8,250 +8,277 @@
 80 A%=&82:R%=(USR(&FFF4) AND &FFFF00) DIV &100
 90 IF R%>=&8000 THEN R%=R%-&10000
 100 H%=R%*&10000
-110 BS%=(HIMEM-TOP-4096) AND &FFFF00
-120 IF BS%<1024 PRINT "Not enough memory":END
-130 DIM B% BS%-1
-140 TR$="":CP$=""
-150 ON ERROR PROCfail:END
-160 PRINT "ADFS drive/directory copy"'
-170 PRINT "Source, e.g. :0 for a whole drive,"
-180 INPUT "or :0.$.GAMES ";S0$:S0$=FNnorm(S0$)
-190 IF S0$="" PRINT "Give a drive, e.g. :0 or :0.$.DIR":END
-200 PRINT "Target, e.g. :1 or :1.$.GAMES"
-210 INPUT "";D0$:D0$=FNnorm(D0$)
-220 IF D0$="" PRINT "Give a drive, e.g. :1 or :1.$.DIR":END
-230 W%=(RIGHT$(S0$,2)=".$")
-240 IF W% AND RIGHT$(D0$,2)<>".$" PRINT "Whole drive: give the target as :n":END
-250 IF NOT W% AND RIGHT$(D0$,2)=".$" PRINT "Give a target directory, e.g. :1.$.X":END
-260 IF D0$=S0$ OR LEFT$(D0$,LEN(S0$)+1)=S0$+"." PRINT "The target is inside the source":END
-270 IF FNinfo(S0$)<>2 PRINT S0$;" is not a directory":END
-280 K%=FNinfo(D0$):M%=FALSE
-290 IF K%=1 PRINT D0$;" is a file":END
-300 IF K%=2 THEN OSCLI "DIR "+D0$:IF FNlist>0 PRINT D0$;" is not empty."'"Nothing copied.":END
-310 IF K%=0 THEN IF FNinfo(FNparent(D0$))<>2 PRINT FNparent(D0$);" not found":END
-320 IF K%=0 THEN M%=TRUE
-330 V%=FNyes("Verify each file after copying")
-340 PRINT '"Copy ";S0$'"  to ";D0$;
-350 IF M% PRINT " (new)" ELSE PRINT
-360 IF NOT FNyes("Go ahead") PRINT "Nothing copied.":END
-370 NF%=0:ND%=0:NY%=0:NE%=0:T0%=TIME
-380 IF M% OSCLI "CDIR "+D0$
-390 PROCdir(S0$,D0$)
-400 IF W% PROCboot
-410 IF NOT W% THEN K%=FNinfo(S0$):PROCattr(D0$,AT%)
-420 OSCLI "DIR "+S0$
-430 PRINT '"Done: ";STR$NF%;" files, ";STR$ND%;" directories,"
-440 PRINT STR$NY%;" bytes, ";STR$((TIME-T0%) DIV 100);" seconds."
-450 IF V% PRINT "All files verified."
-460 IF NE% PRINT STR$NE%;" file(s) with E attribute not copied."
-470 END
-480 :
-490 REM copy the contents of directory S$
-500 REM into the existing directory D$
-510 DEF PROCdir(S$,D$)
-520 LOCAL I%,N$,t$,n%,a$,b$
-530 OSCLI "DIR "+S$:t$=FNtitle
-540 n%=FNlist:a$=LA$:b$=LB$
-550 OSCLI "DIR "+D$:OSCLI "TITLE "+t$
-560 IF n%=0 THEN ENDPROC
-570 FOR I%=0 TO n%-1
-580 IF I%<23 THEN N$=MID$(a$,I%*10+1,10) ELSE N$=MID$(b$,I%*10-229,10)
-590 N$=FNtrim(N$):PROCentry(S$+"."+N$,D$+"."+N$)
-600 NEXT
-610 ENDPROC
-620 :
-630 REM copy one object P$ to Q$
-640 DEF PROCentry(P$,Q$)
-650 LOCAL K%,L1%,E1%,L2%,A1%
-660 CP$=P$:K%=FNinfo(P$):L1%=LD%:E1%=EX%:L2%=FL%:A1%=AT%
-670 IF K%=2 PROCsubdir:ENDPROC
-680 IF K%=&FF PRINT FNshow(P$);" (E) not copied":NE%=NE%+1:ENDPROC
-690 IF K%<>1 PRINT FNshow(P$);" not found":ENDPROC
-700 PRINT FNshow(P$);" ";L2%
-710 IF (A1% AND 1)=0 THEN TR$=P$:TA%=A1%:PROCattr(P$,A1% OR 1)
-720 IF L2%<=BS% DIV 2 OR (L2%<=BS% AND NOT V%) PROCsmall ELSE PROCbig
-730 IF TR$<>"" THEN PROCattr(P$,A1%):TR$=""
-740 IF A1%<>&33 THEN PROCattr(Q$,A1%)
-750 NF%=NF%+1:NY%=NY%+L2%
-760 ENDPROC
-770 :
-780 REM a directory: copy its contents,
-790 REM then set its attributes (lock last)
-800 DEF PROCsubdir
-810 PRINT FNshow(P$);"."
-820 OSCLI "CDIR "+Q$
-830 PROCdir(P$,Q$)
-840 PROCattr(Q$,A1%)
-850 ND%=ND%+1
-860 ENDPROC
-870 :
-880 REM a file that fits in the buffer
-890 REM (half of it when verifying)
-900 DEF PROCsmall
-910 LOCAL R%
-920 F%!2=B%+H%:F%?6=0:R%=FNosfile(&FF,P$)
-930 F%!2=L1%:F%!6=E1%:F%!10=B%+H%:F%!14=B%+H%+L2%:R%=FNosfile(0,Q$)
-940 IF NOT V% ENDPROC
-950 F%!2=B%+BS% DIV 2+H%:F%?6=0:R%=FNosfile(&FF,Q$)
-960 IF NOT FNsame(B%,B%+BS% DIV 2,L2%) THEN PROCstop("Verify failed: "+Q$)
-970 ENDPROC
-980 :
-990 REM a larger file, copied in pieces
-1000 DEF PROCbig
-1010 LOCAL FI%,FO%,R%,C%
-1020 F%!2=L1%:F%!6=E1%:F%!10=0:F%!14=L2%:R%=FNosfile(7,Q$)
-1030 FI%=OPENIN P$:FO%=OPENUP Q$:R%=L2%
-1040 REPEAT
-1050 IF R%>BS% THEN C%=BS% ELSE C%=R%
-1060 PROCgbpb(4,FI%,B%,C%):PROCgbpb(2,FO%,B%,C%):R%=R%-C%
-1070 UNTIL R%=0
-1080 CLOSE#FI%:CLOSE#FO%
-1090 IF NOT V% ENDPROC
-1100 FI%=OPENIN P$:FO%=OPENIN Q$:R%=L2%
-1110 REPEAT
-1120 IF R%>BS% DIV 2 THEN C%=BS% DIV 2 ELSE C%=R%
-1130 PROCgbpb(4,FI%,B%,C%):PROCgbpb(4,FO%,B%+BS% DIV 2,C%):R%=R%-C%
-1140 IF NOT FNsame(B%,B%+BS% DIV 2,C%) THEN PROCstop("Verify failed: "+Q$)
-1150 UNTIL R%=0
-1160 CLOSE#FI%:CLOSE#FO%
-1170 ENDPROC
-1180 :
-1190 DEF PROCstop(m$)
-1200 LOCAL t$
-1210 CLOSE#0:t$=TR$:TR$="":IF t$<>"" THEN PROCattr(t$,TA%)
-1220 PRINT m$'"The copy is not complete.":END
-1230 :
-1240 REM the whole drive: also copy the
-1250 REM boot option (*OPT 4)
-1260 DEF PROCboot
-1270 LOCAL t$
-1280 OSCLI "DIR "+S0$:t$=FNtitle
-1290 OSCLI "DIR "+D0$:OSCLI "OPT 4,"+STR$BO%
-1300 ENDPROC
-1310 :
-1320 REM OSFILE A on file P$; returns type
-1330 DEF FNosfile(A%,P$)
-1340 $N%=P$:F%?0=N% AND 255:F%?1=N% DIV 256
-1350 X%=F% AND 255:Y%=F% DIV 256
-1360 =USR(&FFDD) AND &FF
+110 PROCinit
+120 DIM Z% 0:BS%=(HIMEM-Z%-4096) AND &FFFF00
+130 IF BS%<1024 PRINT "Not enough memory":END
+140 DIM B% BS%-1
+150 TR$="":CP$=""
+160 ON ERROR PROCfail:END
+170 PRINT "ADFS drive/directory copy"'
+180 PRINT "Source, e.g. :0 for a whole drive,"
+190 INPUT "or :0.$.GAMES ";S0$:S0$=FNnorm(S0$)
+200 IF S0$="" PRINT "Give a drive, e.g. :0 or :0.$.DIR":END
+210 PRINT "Target, e.g. :1 or :1.$.GAMES"
+220 INPUT "";D0$:D0$=FNnorm(D0$)
+230 IF D0$="" PRINT "Give a drive, e.g. :1 or :1.$.DIR":END
+240 W%=(RIGHT$(S0$,2)=".$")
+250 IF W% AND RIGHT$(D0$,2)<>".$" PRINT "Whole drive: give the target as :n":END
+260 IF NOT W% AND RIGHT$(D0$,2)=".$" PRINT "Give a target directory, e.g. :1.$.X":END
+270 IF D0$=S0$ OR LEFT$(D0$,LEN(S0$)+1)=S0$+"." PRINT "The target is inside the source":END
+280 IF FNinfo(S0$)<>2 PRINT S0$;" is not a directory":END
+290 K%=FNinfo(D0$):M%=FALSE
+300 IF K%=1 PRINT D0$;" is a file":END
+310 IF K%=2 THEN OSCLI "DIR "+D0$:IF FNlist>0 PRINT D0$;" is not empty."'"Nothing copied.":END
+320 IF K%=0 THEN IF FNinfo(FNparent(D0$))<>2 PRINT FNparent(D0$);" not found":END
+330 IF K%=0 THEN M%=TRUE
+340 V%=FNyes("Verify each file after copying")
+350 PRINT '"Copy ";S0$'"  to ";D0$;
+360 IF M% PRINT " (new)" ELSE PRINT
+370 IF NOT FNyes("Go ahead") PRINT "Nothing copied.":END
+380 NF%=0:ND%=0:NY%=0:NE%=0:T0%=TIME
+390 IF M% OSCLI "CDIR "+D0$
+400 SP$=S0$:DP$=D0$:PROCdir
+410 IF W% PROCboot
+420 IF NOT W% THEN K%=FNinfo(S0$):PROCattr(D0$,AT%)
+430 OSCLI "DIR "+S0$
+440 PRINT '"Done: ";STR$NF%;" files, ";STR$ND%;" directories,"
+450 PRINT STR$NY%;" bytes, ";STR$((TIME-T0%) DIV 100);" seconds."
+460 IF V% PRINT "All files verified."
+470 IF NE% PRINT STR$NE%;" file(s) with E attribute not copied."
+480 END
+490 :
+500 REM copy the contents of directory SP$
+510 REM into the existing directory DP$.
+520 REM Paths are kept in SP$/DP$, not
+530 REM passed, to keep the stack small;
+540 REM no FOR or REPEAT here either, as
+550 REM this PROC is recursive
+560 DEF PROCdir
+570 LOCAL I%,n%
+580 OSCLI "DIR "+SP$:t$=FNtitle:n%=FNlist
+590 OSCLI "DIR "+DP$:OSCLI "TITLE "+t$
+600 I%=0
+610 IF I%>=n% THEN ENDPROC
+620 N$=FNnth(I%):SD%=FALSE
+630 P$=SP$+"."+N$:Q$=DP$+"."+N$:PROCentry
+640 REM a subdirectory reuses LA$ and LB$
+650 IF SD% THEN OSCLI "DIR "+SP$:n%=FNlist
+660 I%=I%+1:GOTO 610
+670 :
+680 REM copy one object P$ to Q$
+690 DEF PROCentry
+700 LOCAL K%,L1%,E1%,L2%,A1%
+710 CP$=P$:K%=FNinfo(P$):L1%=LD%:E1%=EX%:L2%=FL%:A1%=AT%
+720 IF K%=2 PROCsubdir:ENDPROC
+730 IF K%=&FF PRINT FNshow(P$);" (E) not copied":NE%=NE%+1:ENDPROC
+740 IF K%<>1 PRINT FNshow(P$);" not found":ENDPROC
+750 PRINT FNshow(P$);" ";L2%
+760 IF (A1% AND 1)=0 THEN TR$=P$:TA%=A1%:PROCattr(P$,A1% OR 1)
+770 IF L2%<=BS% DIV 2 OR (L2%<=BS% AND NOT V%) PROCsmall ELSE PROCbig
+780 IF TR$<>"" THEN PROCattr(P$,A1%):TR$=""
+790 IF A1%<>&33 THEN PROCattr(Q$,A1%)
+800 NF%=NF%+1:NY%=NY%+L2%
+810 ENDPROC
+820 :
+830 REM a directory: copy its contents,
+840 REM then set its attributes (lock last)
+850 DEF PROCsubdir
+860 PRINT FNshow(P$);"."
+870 OSCLI "CDIR "+Q$
+880 SP$=P$:DP$=Q$:PROCdir:SD%=TRUE
+890 PROCattr(DP$,A1%)
+900 SP$=FNparent(SP$):DP$=FNparent(DP$)
+910 ND%=ND%+1
+920 ENDPROC
+930 :
+940 REM a file that fits in the buffer
+950 REM (half of it when verifying)
+960 DEF PROCsmall
+970 LOCAL R%
+980 F%!2=B%+H%:F%?6=0:R%=FNosfile(&FF,P$)
+990 F%!2=L1%:F%!6=E1%:F%!10=B%+H%:F%!14=B%+H%+L2%:R%=FNosfile(0,Q$)
+1000 IF NOT V% ENDPROC
+1010 F%!2=B%+BS% DIV 2+H%:F%?6=0:R%=FNosfile(&FF,Q$)
+1020 IF NOT FNsame(B%,B%+BS% DIV 2,L2%) THEN PROCstop("Verify failed: "+Q$)
+1030 ENDPROC
+1040 :
+1050 REM a larger file, copied in pieces
+1060 DEF PROCbig
+1070 LOCAL FI%,FO%,R%,C%
+1080 F%!2=L1%:F%!6=E1%:F%!10=0:F%!14=L2%:R%=FNosfile(7,Q$)
+1090 FI%=OPENIN P$:FO%=OPENUP Q$:R%=L2%
+1100 REPEAT
+1110 IF R%>BS% THEN C%=BS% ELSE C%=R%
+1120 PROCgbpb(4,FI%,B%,C%):PROCgbpb(2,FO%,B%,C%):R%=R%-C%
+1130 UNTIL R%=0
+1140 CLOSE#FI%:CLOSE#FO%
+1150 IF NOT V% ENDPROC
+1160 FI%=OPENIN P$:FO%=OPENIN Q$:R%=L2%
+1170 REPEAT
+1180 IF R%>BS% DIV 2 THEN C%=BS% DIV 2 ELSE C%=R%
+1190 PROCgbpb(4,FI%,B%,C%):PROCgbpb(4,FO%,B%+BS% DIV 2,C%):R%=R%-C%
+1200 IF NOT FNsame(B%,B%+BS% DIV 2,C%) THEN PROCstop("Verify failed: "+Q$)
+1210 UNTIL R%=0
+1220 CLOSE#FI%:CLOSE#FO%
+1230 ENDPROC
+1240 :
+1250 DEF PROCstop(m$)
+1260 LOCAL t$
+1270 CLOSE#0:t$=TR$:TR$="":IF t$<>"" THEN PROCattr(t$,TA%)
+1280 PRINT m$'"The copy is not complete.":END
+1290 :
+1300 REM the whole drive: also copy the
+1310 REM boot option (*OPT 4)
+1320 DEF PROCboot
+1330 LOCAL t$
+1340 OSCLI "DIR "+S0$:t$=FNtitle
+1350 OSCLI "DIR "+D0$:OSCLI "OPT 4,"+STR$BO%
+1360 ENDPROC
 1370 :
-1380 REM read the catalogue info for P$:
-1390 REM 0 none, 1 file, 2 directory, &FF E
-1400 DEF FNinfo(P$)
-1410 LOCAL R%
-1420 R%=FNosfile(5,P$)
-1430 LD%=F%!2:EX%=F%!6:FL%=F%!10:AT%=F%?14
-1440 =R%
-1450 :
-1460 DEF PROCattr(P$,A1%)
+1380 REM OSFILE A on file P$; returns type
+1390 DEF FNosfile(A%,o$)
+1400 $N%=o$:F%?0=N% AND 255:F%?1=N% DIV 256
+1410 X%=F% AND 255:Y%=F% DIV 256
+1420 =USR(&FFDD) AND &FF
+1430 :
+1440 REM read the catalogue info for P$:
+1450 REM 0 none, 1 file, 2 directory, &FF E
+1460 DEF FNinfo(i$)
 1470 LOCAL R%
-1480 F%!14=A1%:R%=FNosfile(4,P$)
-1490 ENDPROC
-1500 :
-1510 REM OSGBPB A (2 write, 4 read) on
-1520 REM handle H, C bytes at address M
-1530 DEF PROCgbpb(A%,H,M,C)
-1540 ?G%=H:G%!1=M+H%:G%!5=C:G%!9=0
-1550 X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
-1560 IF G%!5<>0 THEN PROCstop("Read/write error: "+CP$)
-1570 ENDPROC
-1580 :
-1590 REM read the names in the current
-1600 REM directory into LA$ (0-22) and LB$
-1610 REM (23-46), 10 characters each;
-1620 REM returns the number of names
-1630 DEF FNlist
-1640 LOCAL I%,J%,n%
-1650 ?G%=0:G%!1=NB%+H%:G%!5=47:G%!9=0
-1660 A%=8:X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
-1670 n%=47-G%!5:LA$="":LB$=""
-1680 IF n%=0 THEN =0
-1690 FOR I%=0 TO n%-1:FOR J%=1 TO 10
-1700 IF I%<23 THEN LA$=LA$+CHR$(NB%?(I%*11+J%)) ELSE LB$=LB$+CHR$(NB%?(I%*11+J%))
-1710 NEXT:NEXT
-1720 =n%
-1730 :
-1740 DEF FNtrim(n$)
-1750 IF n$="" THEN =""
-1760 REPEAT IF RIGHT$(n$,1)=" " THEN n$=LEFT$(n$,LEN(n$)-1)
-1770 UNTIL RIGHT$(n$,1)<>" "
-1780 =n$
+1480 R%=FNosfile(5,i$)
+1490 LD%=F%!2:EX%=F%!6:FL%=F%!10:AT%=F%?14
+1500 =R%
+1510 :
+1520 DEF PROCattr(a$,A1%)
+1530 LOCAL R%
+1540 F%!14=A1%:R%=FNosfile(4,a$)
+1550 ENDPROC
+1560 :
+1570 REM OSGBPB A (2 write, 4 read) on
+1580 REM handle H, C bytes at address M
+1590 DEF PROCgbpb(A%,H,M,C)
+1600 ?G%=H:G%!1=M+H%:G%!5=C:G%!9=0
+1610 X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
+1620 IF G%!5<>0 THEN PROCstop("Read/write error: "+CP$)
+1630 ENDPROC
+1640 :
+1650 REM read the names in the current
+1660 REM directory into LA$ (0-22) and LB$
+1670 REM (23-46), 10 characters each;
+1680 REM returns the number of names
+1690 DEF FNlist
+1700 LOCAL I%,J%,n%
+1710 ?G%=0:G%!1=NB%+H%:G%!5=47:G%!9=0
+1720 A%=8:X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
+1730 n%=47-G%!5:LA$="":LB$=""
+1740 IF n%=0 THEN =0
+1750 FOR I%=0 TO n%-1:FOR J%=1 TO 10
+1760 IF I%<23 THEN LA$=LA$+CHR$(NB%?(I%*11+J%)) ELSE LB$=LB$+CHR$(NB%?(I%*11+J%))
+1770 NEXT:NEXT
+1780 =n%
 1790 :
-1800 REM title of the current directory;
-1810 REM also sets BO% to the boot option
-1820 DEF FNtitle
-1830 LOCAL L%
-1840 ?G%=0:G%!1=T%+H%
-1850 A%=5:X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
-1860 L%=?T%:BO%=T%?(L%+1):T%?(L%+1)=13
-1870 =$(T%+1)
-1880 :
-1890 REM tidy a path: :n becomes :n.$,
-1900 REM letters to capitals; "" if bad
-1910 DEF FNnorm(p$)
-1920 LOCAL I%,c%,q$
-1930 FOR I%=1 TO LEN(p$)
-1940 c%=ASC(MID$(p$,I%,1))
-1950 IF c%>=97 AND c%<=122 THEN c%=c%-32
-1960 IF c%<>32 THEN q$=q$+CHR$(c%)
-1970 NEXT
-1980 IF RIGHT$(q$,1)="." THEN q$=LEFT$(q$,LEN(q$)-1)
-1990 IF LEFT$(q$,1)<>":" OR LEN(q$)<2 THEN =""
-2000 IF INSTR("01234567",MID$(q$,2,1))=0 THEN =""
-2010 IF LEN(q$)=2 THEN =q$+".$"
-2020 IF MID$(q$,3,2)<>".$" THEN =""
-2030 IF LEN(q$)>4 THEN IF MID$(q$,5,1)<>"." THEN =""
-2040 =q$
-2050 :
-2060 DEF FNparent(p$)
-2070 LOCAL I%
-2080 I%=LEN(p$)
-2090 REPEAT I%=I%-1:UNTIL MID$(p$,I%,1)="."
-2100 =LEFT$(p$,I%-1)
-2110 :
-2120 REM path shown relative to the source
-2130 DEF FNshow(p$)
-2140 =MID$(p$,LEN(S0$)+2)
-2150 :
-2160 DEF FNyes(q$)
-2170 LOCAL K$
-2180 PRINT q$;" (Y/N)? ";
-2190 REPEAT K$=GET$:UNTIL INSTR("YyNn",K$)
-2200 PRINT K$:=INSTR("Yy",K$)>0
-2210 :
-2220 REM compare C bytes at M1 and M2 with
-2230 REM machine code; TRUE if the same
-2240 DEF FNsame(M1,M2,C)
-2250 IF C=0 THEN =TRUE
-2260 ?&70=M1 AND 255:?&71=M1 DIV 256
-2270 ?&72=M2 AND 255:?&73=M2 DIV 256
-2280 ?&74=C AND 255:?&75=(C DIV 256) AND 255
-2290 CALL MC%
-2300 =(?&76=0)
-2310 :
-2320 DEF PROCasm
-2330 LOCAL I%
-2340 FOR I%=0 TO 2 STEP 2
-2350 P%=MC%
-2360 [OPT I%
-2370 .cmp LDY #0
-2380 .lp LDA (&70),Y:CMP (&72),Y:BNE df
-2390 INY:BNE nx:INC &71:INC &73
-2400 .nx LDA &74:BNE dl:DEC &75
-2410 .dl DEC &74:LDA &74:ORA &75:BNE lp
-2420 LDA #0:STA &76:RTS
-2430 .df LDA #1:STA &76:RTS
-2440 ]
-2450 NEXT
-2460 ENDPROC
-2470 :
-2480 REM on an error: close files, put
-2490 REM back a source file's attributes
-2500 DEF PROCfail
-2510 LOCAL E%,L%,t$
-2520 E%=ERR:L%=ERL:CLOSE#0
-2530 IF E%=17 THEN PRINT '"Stopped (Escape)." ELSE PRINT '"Error: ";:REPORT:PRINT " (line ";L%;")"
-2540 t$=TR$:TR$="":IF t$<>"" THEN PROCattr(t$,TA%)
-2550 IF CP$<>"" THEN PRINT "at ";CP$
-2560 PRINT "The copy is not complete."
+1800 REM name I% from the last FNlist
+1810 DEF FNnth(I%)
+1820 IF I%<23 THEN =FNtrim(MID$(LA$,I%*10+1,10))
+1830 =FNtrim(MID$(LB$,I%*10-229,10))
+1840 :
+1850 DEF FNtrim(n$)
+1860 IF n$="" THEN =""
+1870 REPEAT IF RIGHT$(n$,1)=" " THEN n$=LEFT$(n$,LEN(n$)-1)
+1880 UNTIL RIGHT$(n$,1)<>" "
+1890 =n$
+1900 :
+1910 REM title of the current directory;
+1920 REM also sets BO% to the boot option
+1930 DEF FNtitle
+1940 LOCAL L%
+1950 ?G%=0:G%!1=T%+H%
+1960 A%=5:X%=G% AND 255:Y%=G% DIV 256:CALL &FFD1
+1970 L%=?T%:BO%=T%?(L%+1):T%?(L%+1)=13
+1980 =$(T%+1)
+1990 :
+2000 REM tidy a path: :n becomes :n.$,
+2010 REM letters to capitals; "" if bad
+2020 DEF FNnorm(p$)
+2030 LOCAL I%,c%,q$
+2040 FOR I%=1 TO LEN(p$)
+2050 c%=ASC(MID$(p$,I%,1))
+2060 IF c%>=97 AND c%<=122 THEN c%=c%-32
+2070 IF c%<>32 THEN q$=q$+CHR$(c%)
+2080 NEXT
+2090 IF RIGHT$(q$,1)="." THEN q$=LEFT$(q$,LEN(q$)-1)
+2100 IF LEFT$(q$,1)<>":" OR LEN(q$)<2 THEN =""
+2110 IF INSTR("01234567",MID$(q$,2,1))=0 THEN =""
+2120 IF LEN(q$)=2 THEN =q$+".$"
+2130 IF MID$(q$,3,2)<>".$" THEN =""
+2140 IF LEN(q$)>4 THEN IF MID$(q$,5,1)<>"." THEN =""
+2150 =q$
+2160 :
+2170 DEF FNparent(p$)
+2180 LOCAL I%
+2190 I%=LEN(p$)
+2200 REPEAT I%=I%-1:UNTIL MID$(p$,I%,1)="."
+2210 =LEFT$(p$,I%-1)
+2220 :
+2230 REM path shown relative to the source
+2240 DEF FNshow(p$)
+2250 =MID$(p$,LEN(S0$)+2)
+2260 :
+2270 DEF FNyes(q$)
+2280 LOCAL K$
+2290 PRINT q$;" (Y/N)? ";
+2300 REPEAT K$=GET$:UNTIL INSTR("YyNn",K$)
+2310 PRINT K$:=INSTR("Yy",K$)>0
+2320 :
+2330 REM compare C bytes at M1 and M2 with
+2340 REM machine code; TRUE if the same
+2350 DEF FNsame(M1,M2,C)
+2360 IF C=0 THEN =TRUE
+2370 ?&70=M1 AND 255:?&71=M1 DIV 256
+2380 ?&72=M2 AND 255:?&73=M2 DIV 256
+2390 ?&74=C AND 255:?&75=(C DIV 256) AND 255
+2400 CALL MC%
+2410 =(?&76=0)
+2420 :
+2430 DEF PROCasm
+2440 LOCAL I%
+2450 FOR I%=0 TO 2 STEP 2
+2460 P%=MC%
+2470 [OPT I%
+2480 .cmp LDY #0
+2490 .lp LDA (&70),Y:CMP (&72),Y:BNE df
+2500 INY:BNE nx:INC &71:INC &73
+2510 .nx LDA &74:BNE dl:DEC &75
+2520 .dl DEC &74:LDA &74:ORA &75:BNE lp
+2530 LDA #0:STA &76:RTS
+2540 .df LDA #1:STA &76:RTS
+2550 ]
+2560 NEXT
 2570 ENDPROC
+2580 :
+2590 REM on an error: close files, put
+2600 REM back a source file's attributes
+2610 DEF PROCfail
+2620 LOCAL E%,L%,t$
+2630 E%=ERR:L%=ERL:CLOSE#0
+2640 IF E%=17 THEN PRINT '"Stopped (Escape)." ELSE PRINT '"Error: ";:REPORT:PRINT " (line ";L%;")"
+2650 t$=TR$:TR$="":IF t$<>"" THEN PROCattr(t$,TA%)
+2660 IF CP$<>"" THEN PRINT "at ";CP$
+2670 PRINT "The copy is not complete."
+2680 ENDPROC
+2690 :
+2700 REM create every variable now, strings
+2710 REM at full length, so none needs new
+2720 REM memory once the buffer is set up
+2730 DEF PROCinit
+2740 LOCAL A$
+2750 A$=STRING$(255," ")
+2760 SP$=A$:DP$=A$:P$=A$:Q$=A$:p$=A$:q$=A$:m$=A$
+2770 CP$=A$:TR$=A$:S0$=A$:D0$=A$:o$=A$:i$=A$:a$=A$
+2780 LA$=LEFT$(A$,230):LB$=LA$:t$=LEFT$(A$,20):N$=LEFT$(A$,10):n$=N$:K$=" "
+2790 SP$="":DP$="":P$="":Q$="":p$="":q$="":m$="":CP$="":TR$="":S0$="":D0$="":o$="":i$="":a$=""
+2800 LA$="":LB$="":t$="":N$="":n$="":K$=""
+2810 n%=0:c%=0:L1%=0:E1%=0:L2%=0:A1%=0:TA%=0:LD%=0:EX%=0:FL%=0:AT%=0
+2820 BO%=0:NF%=0:ND%=0:NY%=0:NE%=0:T0%=0:FI%=0:FO%=0:SD%=0:BS%=0
+2830 H=0:M=0:C=0:M1=0:M2=0
+2840 ENDPROC

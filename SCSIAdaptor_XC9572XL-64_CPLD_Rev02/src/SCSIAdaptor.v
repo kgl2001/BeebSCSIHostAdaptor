@@ -242,7 +242,7 @@ module SCSIAdaptor(
 	//
 	// Stage 1 (ackDue) records that an access has ended. Stage 2 (scsi_ACK)
 	// asserts ACK on the next 1MHzE rising edge, and then clears stage 1.
-	// Both stages are cleared when REQ goes inactive, as before.
+	// Both stages are cleared when REQ goes inactive.
 	wire ackLogicClk;
 	wire ackLogicClr;
 	assign ackLogicClk = nFC40RD & nFC40WR;   // rises at the end of an &FC40 access

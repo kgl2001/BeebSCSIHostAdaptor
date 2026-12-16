@@ -148,10 +148,6 @@ module SCSIAdaptor(
 	// Parity is only driven while the host is driving the data bus
 	// (I/O high). When the drive is sending (I/O low) DBP is left to the
 	// drive.
-	//
-	// The original logic (^scsi_nDATA, in every bus phase) generated even
-	// parity, and also drove DBP while the drive was sending, fighting the
-	// drive's own parity.
 
 	assign scsi_nDBP[0] = (scsi_InO & ~^scsi_nDATA) ? 1'b0 : 1'bz;
 	assign scsi_nDBP[1] = (scsi_InO & ~^scsi_nDATA) ? 1'b0 : 1'bz;
@@ -276,7 +272,7 @@ module SCSIAdaptor(
 	//
 	// Stage 1 (ackDue) records that an access has ended. Stage 2 (scsi_ACK)
 	// asserts ACK on the next 1MHzE rising edge, and then clears stage 1.
-	// Both stages are cleared when REQ goes inactive, as before.
+	// Both stages are cleared when REQ goes inactive.
 	wire ackLogicClk;
 	wire ackLogicClr;
 	assign ackLogicClk = nFC40RD & nFC40WR;   // rises at the end of a base+0 access

@@ -1,6 +1,0 @@
-xst -intstyle ise -ifn "C:/Xilinx/Projects/SCSIAdaptorV3R1_XC9572XL-64_CPLD/SCSIAdaptor.xst" -ofn "C:/Xilinx/Projects/SCSIAdaptorV3R1_XC9572XL-64_CPLD/SCSIAdaptor.syr" 
-ngdbuild -intstyle ise -dd _ngo -uc SCSIAdaptor.ucf -p xc9572xl-VQ64-10 SCSIAdaptor.ngc SCSIAdaptor.ngd  
-cpldfit -intstyle ise -p xc9572xl-10-VQ64 -ofmt vhdl -optimize speed -htmlrpt -loc on -slew fast -init low -nomlopt -inputs 54 -pterms 25 -unused float -power std -terminate keeper SCSIAdaptor.ngd 
-XSLTProcess SCSIAdaptor_build.xml 
-tsim -intstyle ise SCSIAdaptor SCSIAdaptor.nga 
-hprep6 -s IEEE1149 -n SCSIAdaptor -i SCSIAdaptor 

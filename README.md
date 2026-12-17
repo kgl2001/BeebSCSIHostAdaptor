@@ -85,10 +85,12 @@ it to 256 byte sectors and set many SCSI-2 drives to SCSI-1 mode.
 
 ## Utilities
 
-The [`Utilities`](Utilities/) folder has three BBC BASIC programs, also on
+The [`Utilities`](Utilities/) folder has four BBC BASIC programs, also on
 a DFS disc image (`SCSIUtils.ssd`):
 
 - **HDFORM:** prepares a drive for ADFS.
+- **HDCOPY:** copies a whole ADFS drive, or a directory tree, to another,
+  keeping attributes and titles.
 - **SCSIDIAG:** sends SCSI commands straight to a drive, bypassing ADFS.
 - **RDTEST:** read stress test through ADFS.
 

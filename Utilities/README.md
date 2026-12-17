@@ -35,12 +35,23 @@ then:
    and HDFORM checks the drive there matches before changing anything.
 3. Reads the sector size and size. If the drive isn't using 256 byte
    sectors, it offers a low-level format to 256 byte sectors. This erases
-   the whole drive and can take several minutes.
+   the whole drive and can take several minutes. A drive with 512 byte
+   sectors can instead be kept as it is, if ADFS has it mapped with
+   `*SCSIMAP <Drv> <Adr> <ID> <LUN> 512` (the `*SCSIMAP` ROMs, r4 and
+   later): HDFORM checks this itself (it reads `*SCSIMAP`'s listing), and
+   then skips the low-level format. ADFS then keeps one 256 byte sector
+   in each 512 byte one, so it gets half the space. If a drive with 256
+   byte sectors is mapped with 512, HDFORM stops, as ADFS would read and
+   write it wrongly.
 4. Writes an empty ADFS free space map and root directory, reading each
    sector back to check it. ADFS can use at most 512MB (&1FFFFF sectors),
    so larger drives are limited to that.
 
 ALL DATA ON THE DRIVE IS LOST.
+
+HDFORM runs on a 6502 co-processor too, except for setting SCSI-1 mode
+(step 2), which talks to the adaptor directly: turn the co-processor off
+for that.
 
 The size comes from READ CAPACITY where the drive supports it, which
 gives the right answer for large drives where MODE SENSE doesn't.

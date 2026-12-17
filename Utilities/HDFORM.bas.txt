@@ -1,27 +1,33 @@
 10 REM HDFORM: prepare SCSI drive for ADFS
 20 *FADFS
-30 DIM X% 20,B% 255,C% 15,V% 255,cdb% 15,raw% 63,code% 240
+30 DIM X% 20,B% 255,C% 15,V% 255,cdb% 15,raw% 63,code% 240,wc% 290,ow% 8
 40 Y%=X% DIV 256
-45 K%=FALSE
-50 ON ERROR PRINT:REPORT:PRINT " at line ";ERL:PROCquit
+45 K%=FALSE:W0%=0:PROCwasm
+50 ON ERROR IF W0% PROCwv(W0%):W0%=0:MP%=-1:GOTO 109 ELSE PRINT:REPORT:PRINT " at line ";ERL:PROCquit
 70 PRINT "ADFS hard drive formatter"'
 80 INPUT "Drive (0-3) ";D%
 90 IF D%<0 OR D%>3 PRINT "Drive 0-3 only":PROCquit
 100 PRINT "Drive ";D%;": ";:PROCinquiry
 105 PROCstart
 106 PROCmode
+107 REM how ADFS maps the drive: from *SCSIMAP
+108 MP%=-1:W0%=FNpk(&20E)+256*FNpk(&20F):PROCpk(h%+&1F,0):PROCwv(h%):OSCLI "SCSIMAP":PROCwv(W0%):W0%=0:MP%=FNmap
+109 REM MP%: 1 mapped 512, 0 not, -1 no *SCSIMAP
 110 PROCsense:IF R% PRINT "Can't read the drive's settings":PROCquit
 120 PRINT "Sector size: ";L%;" bytes"
 130 PRINT "Sectors    : ";N%
-140 F%=(L%<>256)
+140 F%=(L%<>256):W%=FALSE
+142 IF MP%=1 AND L%<>512 PRINT "ADFS has drive ";D%;" mapped (*SCSIMAP)"'"with 512, but its sectors are ";L%:PRINT "bytes. Map it without 512 first.":PROCquit
+145 IF L%=512 AND MP%=1 W%=TRUE:F%=FALSE:PRINT "Mapped with 512 (*SCSIMAP): keeping"'"512-byte sectors (half the space)."
+147 IF L%=512 AND MP%=0 PRINT "(Or *SCSIMAP ... 512 in ADFS r4 can"'"use 512-byte sectors as they are.)"
 150 IF F% PRINT "Needs a low-level format":PRINT "to 256-byte sectors."
-160 IF NOT F% PRINT "Already 256-byte sectors.":F%=FNyes("Low-level format anyway")
+160 IF NOT F% AND NOT W% PRINT "Already 256-byte sectors.":F%=FNyes("Low-level format anyway")
 170 PRINT '"ALL DATA ON DRIVE ";D%;" WILL BE LOST."
 180 IF NOT FNyes("Continue") PROCquit
 190 IF F% PROCformat
-200 PROCsense:IF R% OR L%<>256 PRINT "Drive isn't using 256-byte sectors":PROCquit
+200 PROCsense:IF R% OR L%<>256 AND NOT W% PRINT "Drive isn't using 256-byte sectors":PROCquit
 210 S%=N%:IF S%=0 PRINT "Finding the size...":S%=FNfindsize
-220 IF S%>&1FFFFF S%=&1FFFFF:PRINT "Using the first 512MB (ADFS limit)"
+220 IF S%>&1FFFFF S%=&1FFFFF:PRINT "Using the first &1FFFFF sectors"'"(ADFS limit)"
 230 IF S%<16 PRINT "Drive too small (";S%;" sectors)":PROCquit
 240 PRINT "ADFS size: ";S%;" sectors"
 250 PRINT "           (";S% DIV 4;"K)"
@@ -67,7 +73,7 @@
 544 PROCcmd(&25,0,0,0,0,B%):IF R%=0 N%=((B%?0*256+B%?1)*256+B%?2)*256+B%?3+1
 545 R%=0
 550 ENDPROC
-560 :
+565 :
 570 DEF PROCformat
 580 C%!0=&08000000:C%!4=0:C%!8=&00010000
 590 PROCcmd(&15,&10,0,0,12,C%)
@@ -152,6 +158,7 @@
 1380 PRINT "SCSI-1 mode (saved in the drive)"
 1390 PRINT "fixes that."
 1400 IF NOT FNyes("Set SCSI-1 mode") PRINT "Left as it is."':ENDPROC
+1405 IF tb% PRINT "That needs the co-processor off."':ENDPROC
 1410 PRINT "HDFORM needs to reach the drive"
 1420 PRINT "directly for this."
 1430 INPUT "Adaptor (0=&FC40, 1=&FC44) ";ha%
@@ -244,3 +251,43 @@
 2290 PRINT "the adaptor is still trying to select"
 2300 PRINT "it. Nothing was changed."
 2310 K%=FALSE:END
+2400 REM *SCSIMAP's output, captured by a WRCHV
+2410 REM routine in the I/O processor (OSWORD 5/6
+2420 REM with a co-processor): code at h%, &1E Y,
+2430 REM &1F count, then the text from h%+&20
+2440 DEF PROCwasm
+2450 LOCAL Q%,I%,A%,X%,Y%
+2460 A%=&82:I%=(USR(&FFF4) AND &FFFF00) DIV 256:tb%=(I%<>&FFFF)
+2470 IF tb% THEN A%=&B4:X%=0:Y%=255:h%=(USR(&FFF4) AND &FF00) ELSE h%=wc%
+2480 FOR Q%=4 TO 6 STEP 2:P%=h%:O%=wc%
+2490 [OPT Q%
+2500 .wcap PHP:STY h%+&1E:LDY h%+&1F:CPY #255:BCS wq
+2510 STA h%+&20,Y:INC h%+&1F
+2520 .wq LDY h%+&1E:PLP:RTS
+2530 ]:NEXT
+2540 IF tb% THEN FOR I%=0 TO &1D:PROCpk(h%+I%,wc%?I%):NEXT
+2550 ENDPROC
+2560 :
+2570 REM a byte of I/O processor memory
+2580 DEF FNpk(a%)
+2590 LOCAL A%,X%,Y%:IF NOT tb% THEN =?a%
+2600 !ow%=a% OR &FFFF0000:A%=5:X%=ow%:Y%=ow% DIV 256:CALL &FFF1:=ow%?4
+2610 :
+2620 DEF PROCpk(a%,v%)
+2630 LOCAL A%,X%,Y%:IF NOT tb% THEN ?a%=v%:ENDPROC
+2640 !ow%=a% OR &FFFF0000:ow%?4=v%:A%=6:X%=ow%:Y%=ow% DIV 256:CALL &FFF1
+2650 ENDPROC
+2660 :
+2670 REM point WRCHV at A%
+2680 DEF PROCwv(A%)
+2690 PROCpk(&20E,A% AND 255):PROCpk(&20F,A% DIV 256)
+2700 ENDPROC
+2710 :
+2720 REM 1 if *SCSIMAP's line for drive D%
+2730 REM ends in 512 (-1: no such line)
+2740 DEF FNmap
+2750 LOCAL I%,n%,s$:n%=FNpk(h%+&1F):IF n%=0 THEN =-1
+2760 FOR I%=0 TO n%-1:s$=s$+CHR$FNpk(h%+&20+I%):NEXT
+2770 I%=INSTR(s$,"Drive "+STR$D%+" "):IF I%=0 THEN =-1
+2780 s$=MID$(s$,I%):s$=LEFT$(s$,INSTR(s$+CHR$10,CHR$10))
+2790 =-(INSTR(s$,"512")>0)

@@ -8,6 +8,7 @@
 80 A%=&82:R%=(USR(&FFF4) AND &FFFF00) DIV &100
 90 IF R%>=&8000 THEN R%=R%-&10000
 100 H%=R%*&10000
+105 DB%=FALSE:REM TRUE: trace each call (for fault finding)
 110 PROCinit
 120 DIM Z% 0:BS%=(HIMEM-Z%-4096) AND &FFFF00
 130 IF BS%<1024 PRINT "Not enough memory":END
@@ -55,6 +56,7 @@
 550 REM this PROC is recursive
 560 DEF PROCdir
 570 LOCAL I%,n%
+575 IF DB% PRINT "DIR ";SP$;", DIR ";DP$
 580 OSCLI "DIR "+SP$:t$=FNtitle:n%=FNlist
 590 OSCLI "DIR "+DP$:OSCLI "TITLE "+t$
 600 I%=0
@@ -62,6 +64,7 @@
 620 N$=FNnth(I%):SD%=FALSE
 630 P$=SP$+"."+N$:Q$=DP$+"."+N$:PROCentry
 640 REM a subdirectory reuses LA$ and LB$
+645 IF DB% AND SD% PRINT "DIR ";SP$
 650 IF SD% THEN OSCLI "DIR "+SP$:n%=FNlist
 660 I%=I%+1:GOTO 610
 670 :
@@ -84,7 +87,8 @@
 840 REM then set its attributes (lock last)
 850 DEF PROCsubdir
 860 PRINT FNshow(P$);"."
-870 OSCLI "CDIR "+Q$
+870 IF DB% PRINT "CDIR ";Q$
+875 OSCLI "CDIR "+Q$
 880 SP$=P$:DP$=Q$:PROCdir:SD%=TRUE
 890 PROCattr(DP$,A1%)
 900 SP$=FNparent(SP$):DP$=FNparent(DP$)
@@ -106,14 +110,14 @@
 1060 DEF PROCbig
 1070 LOCAL FI%,FO%,R%,C%
 1080 F%!2=L1%:F%!6=E1%:F%!10=0:F%!14=L2%:R%=FNosfile(7,Q$)
-1090 FI%=OPENIN P$:FO%=OPENUP Q$:R%=L2%
+1090 CP$=P$:FI%=OPENIN P$:CP$=Q$:FO%=OPENUP Q$:R%=L2%:IF DB% PRINT "OPEN ";P$;" ";FI%;", ";Q$;" ";FO%
 1100 REPEAT
 1110 IF R%>BS% THEN C%=BS% ELSE C%=R%
 1120 PROCgbpb(4,FI%,B%,C%):PROCgbpb(2,FO%,B%,C%):R%=R%-C%
 1130 UNTIL R%=0
 1140 CLOSE#FI%:CLOSE#FO%
 1150 IF NOT V% ENDPROC
-1160 FI%=OPENIN P$:FO%=OPENIN Q$:R%=L2%
+1160 CP$=P$:FI%=OPENIN P$:CP$=Q$:FO%=OPENIN Q$:R%=L2%:IF DB% PRINT "OPEN ";P$;" ";FI%;", ";Q$;" ";FO%
 1170 REPEAT
 1180 IF R%>BS% DIV 2 THEN C%=BS% DIV 2 ELSE C%=R%
 1190 PROCgbpb(4,FI%,B%,C%):PROCgbpb(4,FO%,B%+BS% DIV 2,C%):R%=R%-C%
@@ -137,9 +141,12 @@
 1370 :
 1380 REM OSFILE A on file P$; returns type
 1390 DEF FNosfile(A%,o$)
+1395 LOCAL r%:CP$=o$:IF DB% PRINT "OSFILE &";~A%;" ";o$;
 1400 $N%=o$:F%?0=N% AND 255:F%?1=N% DIV 256
 1410 X%=F% AND 255:Y%=F% DIV 256
-1420 =USR(&FFDD) AND &FF
+1420 r%=USR(&FFDD) AND &FF
+1425 IF DB% PRINT " =";r%
+1427 =r%
 1430 :
 1440 REM read the catalogue info for P$:
 1450 REM 0 none, 1 file, 2 directory, &FF E
@@ -262,8 +269,8 @@
 2620 LOCAL E%,L%,t$
 2630 E%=ERR:L%=ERL:CLOSE#0
 2640 IF E%=17 THEN PRINT '"Stopped (Escape)." ELSE PRINT '"Error: ";:REPORT:PRINT " (line ";L%;")"
+2645 IF CP$<>"" THEN PRINT "at ";CP$
 2650 t$=TR$:TR$="":IF t$<>"" THEN PROCattr(t$,TA%)
-2660 IF CP$<>"" THEN PRINT "at ";CP$
 2670 PRINT "The copy is not complete."
 2680 ENDPROC
 2690 :
@@ -278,7 +285,7 @@
 2780 LA$=LEFT$(A$,230):LB$=LA$:t$=LEFT$(A$,20):N$=LEFT$(A$,10):n$=N$:K$=" "
 2790 SP$="":DP$="":P$="":Q$="":p$="":q$="":m$="":CP$="":TR$="":S0$="":D0$="":o$="":i$="":a$=""
 2800 LA$="":LB$="":t$="":N$="":n$="":K$=""
-2810 n%=0:c%=0:L1%=0:E1%=0:L2%=0:A1%=0:TA%=0:LD%=0:EX%=0:FL%=0:AT%=0
+2810 n%=0:c%=0:L1%=0:E1%=0:L2%=0:A1%=0:TA%=0:LD%=0:EX%=0:FL%=0:AT%=0:r%=0
 2820 BO%=0:NF%=0:ND%=0:NY%=0:NE%=0:T0%=0:FI%=0:FO%=0:SD%=0:BS%=0
 2830 H=0:M=0:C=0:M1=0:M2=0
 2840 ENDPROC

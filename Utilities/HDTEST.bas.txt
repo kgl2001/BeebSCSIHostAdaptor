@@ -1,0 +1,233 @@
+10 REM HDTEST: destructive write/read test of
+20 REM a hard drive, through ADFS (OSWORD &72)
+30 *FADFS
+40 DIM X% 20,code% 300,wc% 290,ow% 8,buf% 48*256+255
+50 B%=(buf%+255) AND &FFFFFF00:NB%=48
+60 K%=FALSE:T%=0:W0%=0
+70 ON ERROR IF W0% PROCwv(W0%):W0%=0:MP%=-1:GOTO 133 ELSE PROCerr:END
+80 PROCasm:PROCwasm
+90 PRINT "ADFS hard drive write/read test"'
+100 PRINT "Writes test data over the sectors you"
+110 PRINT "choose, then reads them back."
+120 INPUT '"Drive (0-3) ";D%
+130 IF D%<0 OR D%>3 PRINT "Drive 0-3 only":PROCquit
+131 REM check ADFS's mapping (*SCSIMAP) fits
+132 MP%=-1:W0%=FNpk(&20E)+256*FNpk(&20F):PROCpk(h%+&1F,0):PROCwv(h%):OSCLI "SCSIMAP":PROCwv(W0%):W0%=0:MP%=FNmap
+133 PROCsense
+134 IF L%=512 AND MP%<>1 PRINT "The drive has 512-byte sectors, but"'"ADFS doesn't have it mapped with 512"'"(*SCSIMAP).":PROCquit
+135 IF L%>0 AND L%<>512 AND MP%=1 PRINT "ADFS has the drive mapped with 512"'"(*SCSIMAP), but its sectors are ";L%:PRINT "bytes.":PROCquit
+136 IF L%>0 PRINT "Sector size ";L%;" bytes";:IF MP%=1 PRINT " (mapped with 512)" ELSE PRINT
+140 PROCio(8,0,1):IF R% PRINT "Can't read sector 0: error &";~R%:PROCquit
+150 SZ%=B%?&FC+B%?&FD*256+B%?&FE*65536
+160 IF SZ%<8 OR SZ%>&1FFFFF PRINT "No ADFS map on drive ";D%;" (format it"'"with HDFORM first)":PROCquit
+170 PRINT "ADFS size: &";~SZ%;" sectors"
+180 PRINT "Sectors 0-6 hold the map and root"
+190 PRINT "directory. Starting at 7 keeps the"
+200 PRINT "drive a valid (empty) ADFS disc."
+210 S0%=FNhex("First sector",7)
+220 IF S0%<0 OR S0%>=SZ% PRINT "Out of range":PROCquit
+230 N0%=FNhex("Number of sectors",SZ%-S0%)
+240 IF N0%<1 OR S0%+N0%>SZ% PRINT "Out of range":PROCquit
+250 INPUT "Passes (0 = until Escape) ";PS%
+260 E0%=S0%+N0%
+270 PRINT '"Sectors &";~S0%;" to &";~E0%-1;" of drive ";D%
+280 IF S0%<7 PRINT "THIS OVERWRITES THE ADFS MAP: run"'"HDFORM afterwards."
+290 PRINT "ANY FILES IN THESE SECTORS WILL BE LOST."
+300 IF NOT FNyes("Continue") PROCquit
+310 ne%=0:nm%=0:nw%=0:nr%=0:T%=TIME:pass%=0:done%=0
+320 REPEAT pass%=pass%+1
+330 seed%=(pass%*37+11) AND 255:inv%=((pass%+1) AND 1)*255
+340 PRINT '"Pass ";pass%;" (pattern &";~seed%;", ";:IF inv% PRINT "inverted)" ELSE PRINT "plain)"
+350 PROCseq(&0A,pass%*2):PROCseq(8,pass%*2+1):PROCrand(pass%)
+360 done%=pass%:PRINT CHR$13;"Pass ";pass%;" done: ";ne%;" disc errors, ";nm%;" bad sectors so far"
+370 UNTIL pass%=PS%
+380 PROCsummary:PROCquit
+390 :
+400 REM write (O%=&0A) or read and check (8)
+410 REM the whole range, in random-size chunks
+420 DEF PROCseq(O%,r%)
+430 LOCAL s%,n%:s%=RND(-r%-1):s%=S0%
+440 REPEAT n%=FNsize:IF n%>E0%-s% n%=E0%-s%
+450 PROCxfer(O%,s%,n%)
+460 IF (s% AND &3F)<n% OR n%>32 PRINT CHR$13;FNw(O%);" &";~s%;"   ";
+470 s%=s%+n%
+480 UNTIL s%>=E0%
+490 ENDPROC
+500 :
+510 REM random reads, and rewrites read back
+520 DEF PROCrand(r%)
+530 LOCAL I%,s%,n%,c%:I%=RND(-r%-1000)
+540 c%=N0% DIV 4:IF c%>400 c%=400
+550 IF c%<20 c%=20
+560 FOR I%=1 TO c%
+570 n%=FNsize:IF n%>N0% n%=N0%
+580 s%=S0%+RND(N0%-n%+1)-1
+590 IF RND(3)=1 PROCxfer(&0A,s%,n%)
+600 PROCxfer(8,s%,n%)
+610 IF (I% AND 15)=0 PRINT CHR$13;"Random ";I%;"/";c%;"  ";
+620 NEXT
+630 ENDPROC
+640 :
+650 REM chunk sizes: often 1, 2 and 5 (as ADFS
+660 REM uses), else any size up to NB%
+670 DEF FNsize
+680 LOCAL x%:x%=RND(8)
+690 IF x%=1 THEN =1
+700 IF x%=2 THEN =2
+710 IF x%=3 THEN =5
+720 =RND(NB%)
+730 :
+740 DEF FNw(O%):IF O%=8 THEN ="Read " ELSE ="Write"
+750 :
+760 REM one transfer: fill and write, or read
+770 REM and check
+780 DEF PROCxfer(O%,s%,n%)
+790 IF O%=&0A PROCset(s%,n%,B%):CALL fill
+800 IF O%=8 PROCset(s%,n%,B%):CALL fill2
+810 PROCio(O%,s%,n%)
+820 IF O%=&0A nw%=nw%+n% ELSE nr%=nr%+n%
+830 IF R% ne%=ne%+1:PRINT CHR$13;"Disc error &";~R%;" ";FNw(O%);" &";~s%;" (";n%;" sectors)":ENDPROC
+840 IF O%=8 PROCcheck(s%,n%)
+850 ENDPROC
+860 :
+870 REM pattern variables for sector s%, n%
+880 REM sectors at A%
+890 DEF PROCset(s%,n%,A%)
+900 ?&70=A% AND 255:?&71=(A% DIV 256) AND 255
+910 ?&72=s% AND 255:?&73=(s% DIV 256) AND 255:?&74=s% DIV 65536
+920 ?&75=seed%:?&76=inv%:?&77=n%
+930 ENDPROC
+940 :
+950 REM compare n% sectors from s% with the
+960 REM pattern; report each bad sector
+970 DEF PROCcheck(s%,n%)
+980 LOCAL k%,b%:k%=0
+990 REPEAT PROCset(s%+k%,n%-k%,B%+k%*256):CALL cmp
+1000 IF ?&7C=0 k%=n% ELSE b%=(?&71*256+?&70-B%) DIV 256:PROCbad(s%+b%,b%):k%=b%+1
+1010 UNTIL k%>=n%
+1020 ENDPROC
+1030 :
+1040 DEF PROCbad(s%,b%)
+1050 LOCAL a%,h%:nm%=nm%+1:a%=B%+b%*256
+1060 IF nm%>40 ENDPROC
+1070 h%=(a%?0 EOR inv%)+(a%?1 EOR inv%)*256+(a%?2 EOR inv%)*65536
+1080 PRINT CHR$13;"Bad data: sector &";~s%;", byte &";~?&79;":"
+1090 PRINT "  expected &";~?&7B;", read &";~?&7A
+1100 IF (a%?3 EOR inv%)=seed% PRINT "  sector holds sector &";~h%;"'s data" ELSE PRINT "  sector header: ";~a%?0;" ";~a%?1;" ";~a%?2;" ";~a%?3
+1110 IF nm%=40 PRINT "(no more bad sectors listed)"
+1120 ENDPROC
+1130 :
+1140 REM 6-byte command through ADFS; R%=0 if OK
+1150 DEF PROCio(O%,s%,n%)
+1160 K%=TRUE:?X%=0:X%!1=B%:X%?5=O%:X%?6=(s% DIV 65536) OR D%*32
+1170 X%?7=(s% DIV 256) AND 255:X%?8=s% AND 255:X%?9=n%:X%?10=0:X%!11=0
+1180 A%=&72:X%=X%:Y%=X% DIV 256:CALL &FFF1:R%=?X%
+1190 ENDPROC
+1192 REM L%=the drive's sector size (0: unknown)
+1194 DEF PROCsense
+1196 L%=0:PROCio(&1A,0,12):IF R%=0 AND B%?3>=8 L%=B%?9*65536+B%?10*256+B%?11
+1198 ENDPROC
+1200 :
+1210 DEF PROCsummary
+1220 PRINT '"Passes done: ";done%;", time ";(TIME-T%) DIV 100;" s"
+1230 PRINT "Sectors written ";nw%;", read ";nr%
+1240 PRINT "Disc errors ";ne%;", bad sectors ";nm%
+1250 IF ne%=0 AND nm%=0 AND nr%>0 PRINT "No errors."
+1260 ENDPROC
+1270 :
+1280 DEF FNhex(q$,d%)
+1290 LOCAL a$:PRINT q$;" (&";~d%;")";:INPUT a$
+1300 IF a$="" THEN =d%
+1310 IF LEFT$(a$,1)<>"&" a$="&"+a$
+1320 =EVAL(a$)
+1330 :
+1340 DEF FNyes(q$)
+1350 LOCAL k$:PRINT q$;" (Y/N)? ";
+1360 REPEAT k$=GET$:UNTIL INSTR("YyNn",k$)
+1370 PRINT k$:=INSTR("Yy",k$)>0
+1380 :
+1390 DEF PROCerr
+1400 IF ERR=17 PRINT '"Stopped (Escape)." ELSE PRINT '"Error: ";:REPORT:PRINT " (line ";ERL;")"
+1410 IF T% PROCsummary
+1420 PROCquit
+1430 :
+1440 REM OSWORD &72 after *FADFS leaves ADFS
+1450 REM thinking drive 0 is mounted: remount
+1460 DEF PROCquit
+1470 IF NOT K% END
+1480 K%=FALSE:ON ERROR PRINT "(drive ";D%;" can't be mounted)":END
+1490 OSCLI "MOUNT "+STR$D%
+1500 END
+1510 :
+1520 REM fill: n sectors of pattern at (&70);
+1530 REM sector &72-&74, seed &75, EOR &76.
+1540 REM fill2: the read buffer, inverted (so
+1550 REM stale data can't pass). cmp: check,
+1560 REM &7C=1 on a mismatch (&79 offset, &7A
+1570 REM read, &7B expected, &70 its page)
+1580 DEF PROCasm
+1590 LOCAL Q%:FOR Q%=0 TO 2 STEP 2:P%=code%
+1600 [OPT Q%
+1610 .fill LDA #0:STA &7D:BEQ go
+1620 .fill2 LDA #&FF:STA &7D
+1630 .go LDY #0
+1640 JSR hd:STA (&70),Y:INY:JSR hd:STA (&70),Y:INY
+1650 JSR hd:STA (&70),Y:INY:JSR hd:STA (&70),Y:INY
+1660 JSR k0
+1670 .gb LDA &78:EOR &73:EOR &76:EOR &7D:STA (&70),Y
+1680 LDA &78:CLC:ADC #5:STA &78:INY:BNE gb
+1690 JSR nxt:DEC &77:BNE go:RTS
+1700 .hd LDA &72,Y:EOR &76:EOR &7D:RTS
+1720 .k0 LDA &72:CLC:ADC &75:CLC:ADC #20:STA &78:RTS
+1730 .nxt INC &71:INC &72:BNE nx1:INC &73:BNE nx1:INC &74
+1740 .nx1 RTS
+1750 .cmp LDA #0:STA &7D:STA &7C
+1760 .cg LDY #0
+1770 .ch JSR hd:CMP (&70),Y:BNE bad:INY:CPY #4:BNE ch
+1780 JSR k0
+1790 .cb LDA &78:EOR &73:EOR &76:CMP (&70),Y:BNE bad
+1800 LDA &78:CLC:ADC #5:STA &78:INY:BNE cb
+1810 JSR nxt:DEC &77:BNE cg:RTS
+1820 .bad STA &7B:STY &79:LDA (&70),Y:STA &7A:LDA #1:STA &7C:RTS
+1830 ]:NEXT
+1900 ENDPROC
+2100 REM *SCSIMAP's output, captured by a WRCHV
+2110 REM routine in the I/O processor (OSWORD 5/6
+2120 REM with a co-processor): code at h%, &1E Y,
+2130 REM &1F count, then the text from h%+&20
+2140 DEF PROCwasm
+2150 LOCAL Q%,I%,A%,X%,Y%
+2160 A%=&82:I%=(USR(&FFF4) AND &FFFF00) DIV 256:tb%=(I%<>&FFFF)
+2170 IF tb% THEN A%=&B4:X%=0:Y%=255:h%=(USR(&FFF4) AND &FF00) ELSE h%=wc%
+2180 FOR Q%=4 TO 6 STEP 2:P%=h%:O%=wc%
+2190 [OPT Q%
+2200 .wcap PHP:STY h%+&1E:LDY h%+&1F:CPY #255:BCS wq
+2210 STA h%+&20,Y:INC h%+&1F
+2220 .wq LDY h%+&1E:PLP:RTS
+2230 ]:NEXT
+2240 IF tb% THEN FOR I%=0 TO &1D:PROCpk(h%+I%,wc%?I%):NEXT
+2250 ENDPROC
+2260 :
+2270 REM a byte of I/O processor memory
+2280 DEF FNpk(a%)
+2290 LOCAL A%,X%,Y%:IF NOT tb% THEN =?a%
+2300 !ow%=a% OR &FFFF0000:A%=5:X%=ow%:Y%=ow% DIV 256:CALL &FFF1:=ow%?4
+2310 :
+2320 DEF PROCpk(a%,v%)
+2330 LOCAL A%,X%,Y%:IF NOT tb% THEN ?a%=v%:ENDPROC
+2340 !ow%=a% OR &FFFF0000:ow%?4=v%:A%=6:X%=ow%:Y%=ow% DIV 256:CALL &FFF1
+2350 ENDPROC
+2360 :
+2370 REM point WRCHV at A%
+2380 DEF PROCwv(A%)
+2390 PROCpk(&20E,A% AND 255):PROCpk(&20F,A% DIV 256)
+2400 ENDPROC
+2410 :
+2420 REM 1 if *SCSIMAP's line for drive D%
+2430 REM ends in 512 (-1: no such line)
+2440 DEF FNmap
+2450 LOCAL I%,n%,s$:n%=FNpk(h%+&1F):IF n%=0 THEN =-1
+2460 FOR I%=0 TO n%-1:s$=s$+CHR$FNpk(h%+&20+I%):NEXT
+2470 I%=INSTR(s$,"Drive "+STR$D%+" "):IF I%=0 THEN =-1
+2480 s$=MID$(s$,I%):s$=LEFT$(s$,INSTR(s$+CHR$10,CHR$10))
+2490 =-(INSTR(s$,"512")>0)

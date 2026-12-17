@@ -73,7 +73,10 @@ adaptor board).
 ## Drive requirements
 
 - The drive must support formatting with **256 byte sectors**, which ADFS
-  uses.
+  uses. Drives fixed at **512 byte sectors** can be used with the
+  `*SCSIMAP` ADFS ROMs from r4 (`*SCSIMAP <Drv> <Adr> <ID> <LUN> 512`),
+  which keep one ADFS sector in each 512 byte sector, so half the drive's
+  space is used.
 - The drive must work in **SCSI-1** mode. Many SCSI-2 drives can be set to
   SCSI-1 with a jumper or a saved mode setting.
 - **Rev 02 boards** don't generate SCSI parity, so it must be possible to
@@ -81,7 +84,8 @@ adaptor board).
   CPLD build work with parity checking on or off.
 
 HDFORM, in `Utilities`, prepares a drive for ADFS. It can low-level format
-it to 256 byte sectors and set many SCSI-2 drives to SCSI-1 mode.
+it to 256 byte sectors (or keep 512 byte sectors, see above) and set many
+SCSI-2 drives to SCSI-1 mode.
 
 ## Utilities
 

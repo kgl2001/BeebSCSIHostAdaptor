@@ -8,19 +8,20 @@ adaptor. They run on a BBC Micro or Master 128.
 | HDFORM | Prepares a drive for ADFS |
 | HDCOPY | Copies a whole ADFS drive, or a directory tree, to another |
 | SCSIDIAG | Sends SCSI commands straight to a drive, bypassing ADFS |
+| HDTEST | Destructive write/read test of a drive through ADFS |
 | RDTEST | Read stress test through ADFS |
 
 ## Files
 
-- `SCSIUtils.ssd`: a DFS disc image with all three programs, for an
+- `SCSIUtils.ssd`: a DFS disc image with all the programs, for an
   emulator, Gotek or similar. DFS names are limited to seven characters,
   so SCSIDIAG is called **SDIAG** on the disc.
-- `HDFORM`, `HDCOPY`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
+- `HDFORM`, `HDCOPY`, `HDTEST`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
   files for transfer tools.
 - `*.bas.txt`: plain-text listings of the same programs.
 
-Load with `CHAIN "HDFORM"` (or `CHAIN "HDCOPY"`, `CHAIN "SDIAG"`,
-`CHAIN "RDTEST"`).
+Load with `CHAIN "HDFORM"` (or `CHAIN "HDCOPY"`, `CHAIN "HDTEST"`,
+`CHAIN "SDIAG"`, `CHAIN "RDTEST"`).
 
 ## HDFORM
 
@@ -119,6 +120,36 @@ a menu:
 
 Each command shows the bytes sent and received, and the bus state. If no drive answers at that SCSI ID, it says so; press BREAK
 before using ADFS again, as the adaptor is still trying to select it.
+
+## HDTEST
+
+Writes test data over a range of sectors through ADFS (OSWORD &72), then
+reads it back and checks it. ALL DATA IN THE RANGE IS LOST. It's for
+finding faults in a drive, cable, board or ADFS itself, and goes through
+the same code as normal file access (including 512-byte sector drives, and
+the Tube with a co-processor).
+
+- It asks for the drive (0-3), first sector and number of sectors (hex),
+  and the number of passes (0 runs until Escape). It needs an ADFS map on
+  the drive (format it with HDFORM first), and takes the size from it.
+  The default range starts at sector 7, which leaves the map and root
+  directory alone, so an empty drive stays a valid empty ADFS disc.
+- Each sector gets its own data: a 4-byte header (its sector number and
+  the pass) and a pattern made from both. Each pass uses a different
+  pattern, and every other pass is inverted.
+- Each pass writes the whole range, then reads it back, both in random
+  chunk sizes (often 1, 2 and 5 sectors, as ADFS uses, else up to 48),
+  then does random reads, and rewrites read straight back, anywhere in the
+  range.
+- Disc errors are reported (error number, command, sector and count) and
+  the test carries on. Each bad sector is reported with the byte, what was
+  expected and what was read, and, if it holds another sector's data,
+  which one: so data that lands in the wrong place shows up as such.
+- It checks `*SCSIMAP` against the drive's sector size first, and stops if
+  they don't match (a 512-byte drive not mapped with 512, or the reverse),
+  as ADFS would then read past the end of its buffer.
+- Run it in MODE 7: it uses a 12K buffer. It also runs on a 6502
+  co-processor, which tests the Tube transfers too.
 
 ## RDTEST
 

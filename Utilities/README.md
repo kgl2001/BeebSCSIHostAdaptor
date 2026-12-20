@@ -27,9 +27,13 @@ ADFS-multi-target.
 
 - `SCSIUtils.ssd`: a DFS disc image with all the programs, for an
   emulator, Gotek or similar. DFS names are limited to seven characters,
-  so SCSIDIAG is called **SDIAG** on the disc.
+  so SCSIDIAG is called **SDIAG** on the disc. It also holds a short
+  40-column `README`: `*TYPE README` (CTRL-N first to page it).
 - `HDFORM`, `HDCOPY`, `HDCLONE`, `HDSIZE`, `HDSCAN`, `HDTEST`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
   files for transfer tools.
+- `README`, `README.inf`: that short README as it is on the disc (CR line
+  endings); `README.txt` is the same text with normal line endings, to
+  edit. Keep the lines to 39 characters, so Mode 7 doesn't wrap them.
 - `*.bas.txt`: plain-text listings of the same programs. SCSIDIAG's
   program on the disc has the comment (`REM`) lines left out to save
   memory; the other lines and their numbers are the same as in the

@@ -63,7 +63,7 @@ then:
    byte sectors is mapped with 512, HDFORM stops, as ADFS would read and
    write it wrongly.
 4. Writes an empty ADFS free space map and root directory, reading each
-   sector back to check it. ADFS can use at most 512MB (&1FFFFF sectors),
+   sector back to check it. ADFS can use at most 512MB (&200000 sectors, numbered 0 to &1FFFFF),
    so larger drives are limited to that.
 
 ALL DATA ON THE DRIVE IS LOST.
@@ -171,7 +171,7 @@ works through ADFS (OSWORD &72), so it runs on a co-processor too.
 It asks for the drive number (0-3), then:
 
 - **Checks the sector size** against `*SCSIMAP` and reads the drive's size,
-  as HDCLONE does (READ CAPACITY, capped at ADFS's limit of &1FFFFF
+  as HDCLONE does (READ CAPACITY, capped at ADFS's limit of &200000
   sectors).
 - **Checks the free space map:** both checksums, and that the free areas
   are in order.
@@ -277,7 +277,7 @@ REQUEST SENSE to read.
     disc error would hang ADFS, and the drive needs SCSI-1 mode (**9**).
   - **Sectors, sector size, capacity** from READ CAPACITY, with a note if
     ADFS needs `512` in `*SCSIMAP`, a low-level format to 256 byte
-    sectors, or can use only the first &1FFFFF sectors.
+    sectors, or can use only the first 512MB (sectors 0 to &1FFFFF).
   - **Mode sense:** the block size and count from MODE SENSE's block
     descriptor, and whether the drive is write protected. If the block
     size there differs from READ CAPACITY, the drive has been set to a new

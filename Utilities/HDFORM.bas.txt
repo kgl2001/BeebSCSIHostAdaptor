@@ -29,7 +29,7 @@
 190 IF F% PROCformat(256*(1-W%))
 200 PROCsense:IF R% OR L%<>256 AND NOT W% PRINT "Drive isn't using 256-byte sectors":PROCquit
 210 S%=N%:IF S%=0 PRINT "Finding the size...":S%=FNfindsize
-220 IF S%>&1FFFFF S%=&1FFFFF:PRINT "Using the first &1FFFFF sectors"'"(ADFS limit)"
+220 IF S%>&200000 S%=&200000:PRINT "Using the first &200000 sectors"'"(512MB, the ADFS limit)"
 230 IF S%<16 PRINT "Drive too small (";S%;" sectors)":PROCquit
 240 PRINT "ADFS size: ";S%;" sectors"
 250 PRINT "           (";S% DIV 4;"K)"

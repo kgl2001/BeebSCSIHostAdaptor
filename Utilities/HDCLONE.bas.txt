@@ -1,0 +1,288 @@
+10 REM HDCLONE v1.0: copy an ADFS hard drive
+20 REM sector by sector, through ADFS (OSWORD
+30 REM &72). Copies only the used parts of the
+40 REM source, then writes the destination's own
+50 REM free space map for its full size.
+60 *FADFS
+70 DIM X% 20,B% 255,C% 15,M0% 255,M1% 255,ow% 8,wc% 290,cm% 40
+80 DIM FS%(82),FL%(82),US%(83),UE%(83)
+90 Y%=X% DIV 256
+100 K%=FALSE:W0%=0:PROCwasm:PROCcasm
+110 ON ERROR IF W0% PROCwv(W0%):W0%=0:GOTO 190 ELSE PRINT:REPORT:PRINT " at line ";ERL:PROCquit
+120 PRINT "ADFS hard drive clone"'
+130 INPUT "Copy from drive (0-3) ";SD%
+140 INPUT "Copy to drive   (0-3) ";DD%
+150 IF SD%<0 OR SD%>3 OR DD%<0 OR DD%>3 PRINT "Drives 0-3 only":END
+160 IF SD%=DD% PRINT "Choose two different drives":END
+170 REM how ADFS maps the drives: from *SCSIMAP
+180 W0%=FNpk(&20E)+256*FNpk(&20F):PROCpk(h%+&1F,0):PROCwv(h%):OSCLI "SCSIMAP":PROCwv(W0%):W0%=0
+190 K%=TRUE
+200 PRINT "From drive ";SD%;":":D%=SD%:PROCstart:PRINT "  ";:PROCinquiry:SS%=FNsize
+210 PRINT "To drive ";DD%;":":D%=DD%:PROCstart:PRINT "  ";:PROCinquiry:DS%=FNsize
+220 REM ---- the source's free space map ----
+230 D%=SD%:PROCcmd(8,0,0,0,1,M0%):IF R% PRINT "Can't read the source's map, error &";~R%:PROCquit
+240 PROCcmd(8,0,0,1,1,M1%):IF R% PRINT "Can't read the source's map, error &";~R%:PROCquit
+250 IF FNsum(M0%)<>M0%?255 OR FNsum(M1%)<>M1%?255 PRINT "The source's free space map is"'"damaged (bad checksum)":PROCquit
+260 S%=M0%?&FC+256*M0%?&FD+65536*M0%?&FE
+270 NF%=M1%?&FE DIV 3
+280 IF S%<16 OR NF%>82 PRINT "The source's free space map doesn't"'"look like an ADFS map":PROCquit
+290 FOR I%=0 TO NF%-1:FS%(I%)=FN3(M0%+I%*3):FL%(I%)=FN3(M1%+I%*3):NEXT
+300 REM used areas: everything that isn't free
+310 NU%=0:P%=0
+320 FOR I%=0 TO NF%-1
+330 IF FS%(I%)<P% OR FL%(I%)=0 PRINT "The source's free space map is out"'"of order: *COMPACT it first":PROCquit
+340 IF FS%(I%)>P% US%(NU%)=P%:UE%(NU%)=FS%(I%):NU%=NU%+1
+350 P%=FS%(I%)+FL%(I%)
+360 NEXT
+370 IF P%<S% US%(NU%)=P%:UE%(NU%)=S%:NU%=NU%+1
+380 E%=UE%(NU%-1):U%=0:FOR I%=0 TO NU%-1:U%=U%+UE%(I%)-US%(I%):NEXT
+390 PRINT '"Source: ";S%;" sectors, ";U%;" used"'"        (";U% DIV 4;"K in ";NU%;" area";:IF NU%<>1 PRINT "s";
+400 PRINT ")"
+410 PRINT "Destination: ";DS%;" sectors"
+420 IF DS%<E% PRINT "Too small: the source uses sectors"'"up to ";E%:PROCquit
+430 REM ---- buffers: as big as memory allows ----
+440 DIM Z% -1:N%=(HIMEM-Z%-1536) DIV 512:IF N%>255 N%=255
+450 IF N%<8 PRINT "Not enough memory":PROCquit
+460 DIM B1% N%*256,B2% N%*256
+470 PROCdest
+480 PRINT '"ALL DATA ON DRIVE ";DD%;" WILL BE LOST."
+490 IF NOT FNyes("Copy drive "+STR$SD%+" to drive "+STR$DD%) PROCquit
+500 PRINT "Copying ";N%;" sectors at a time"
+510 T%=TIME:CN%=0
+520 FOR I%=0 TO NU%-1
+530 P%=US%(I%)
+540 REPEAT L%=UE%(I%)-P%:IF L%>N% L%=N%
+550 PROCcopy(P%,L%)
+560 P%=P%+L%:CN%=CN%+L%
+570 PRINT CHR$13;"Copied ";CN%;" of ";U%;" sectors";
+580 UNTIL P%>=UE%(I%)
+590 NEXT
+600 PRINT
+610 REM ---- the destination's own map ----
+620 PRINT "Writing the free space map"
+630 PROCnewmap
+640 D%=DD%:PROCwmap(0,M0%):PROCwmap(1,M1%)
+650 T%=(TIME-T%) DIV 100
+660 PRINT '"Done: ";U%;" sectors (";U% DIV 4;"K),"'"copied and verified in ";T%;" seconds."
+670 OSCLI "MOUNT "+STR$DD%:K%=FALSE:OSCLI "FREE"
+680 END
+690 :
+700 REM copy L% sectors from sector P%: read
+710 REM the source, write the destination, read
+720 REM it back and compare
+730 DEF PROCcopy(P%,L%)
+740 LOCAL A%,H%,M%
+750 A%=P% DIV 65536:H%=(P% DIV 256) AND 255:M%=P% AND 255
+760 D%=SD%:PROCcmd(8,A%,H%,M%,L%,B1%)
+770 IF R% PRINT '"Read failed at sector ";P%;", error &";~R%:PROCquit
+780 D%=DD%:PROCcmd(&0A,A%,H%,M%,L%,B1%)
+790 IF R% PRINT '"Write failed at sector ";P%;", error &";~R%:PROCquit
+800 PROCcmd(8,A%,H%,M%,L%,B2%)
+810 IF R% PRINT '"Read back failed at sector ";P%;", error &";~R%:PROCquit
+820 IF FNdiff(B1%,B2%,L%) PRINT '"Read back differs at sector ";P%:PROCquit
+830 ENDPROC
+840 :
+850 REM the destination's map: the source's,
+860 REM with the disc size set to the
+870 REM destination's and the extra space free
+880 DEF PROCnewmap
+890 LOCAL X%,J%
+900 M0%?&FC=DS% AND 255:M0%?&FD=(DS% DIV 256) AND 255:M0%?&FE=DS% DIV 65536
+910 IF DS%=S% ENDPROC
+920 REM the last free area runs to the end of
+930 REM the source: make it run to the new end
+940 IF NF%>0 IF FS%(NF%-1)+FL%(NF%-1)=S% PROCput3(M1%+(NF%-1)*3,DS%-FS%(NF%-1)):IF DS%=FS%(NF%-1) PROCput3(M0%+(NF%-1)*3,0):M1%?&FE=(NF%-1)*3
+950 IF NF%>0 IF FS%(NF%-1)+FL%(NF%-1)=S% ENDPROC
+960 IF NF%>=82 PRINT "(Map full: the extra ";DS%-S%;" sectors"'"stay unused. *COMPACT, then run again.)":ENDPROC
+970 PROCput3(M0%+NF%*3,S%):PROCput3(M1%+NF%*3,DS%-S%)
+980 M1%?&FE=(NF%+1)*3
+990 ENDPROC
+1000 :
+1010 REM write map sector S% from A% (checksum
+1020 REM set), and read it back
+1030 DEF PROCwmap(S%,A%)
+1040 LOCAL I%
+1050 A%?255=FNsum(A%)
+1060 PROCcmd(&0A,0,0,S%,1,A%)
+1070 IF R% PRINT "Map write failed, error &";~R%:PROCquit
+1080 PROCcmd(8,0,0,S%,1,B%)
+1090 IF R% PRINT "Map read back failed, error &";~R%:PROCquit
+1100 IF FNdiff(A%,B%,1) PRINT "Map read back differs":PROCquit
+1110 ENDPROC
+1120 :
+1130 DEF FN3(A%)=A%?0+256*A%?1+65536*A%?2
+1140 :
+1150 DEF PROCput3(A%,V%)
+1160 A%?0=V% AND 255:A%?1=(V% DIV 256) AND 255:A%?2=V% DIV 65536
+1170 ENDPROC
+1180 :
+1190 REM ADFS sectors usable on drive D%: checks
+1200 REM the sector size against *SCSIMAP first
+1210 REM (issue #12), before any sector is read
+1220 DEF FNsize
+1230 LOCAL MP%
+1240 MP%=FNmap
+1250 PROCsense:IF R% PRINT "Can't read the drive's settings":PROCquit
+1260 IF L%=256 AND MP%=1 PRINT "Drive ";D%;" has 256-byte sectors but"'"is mapped with 512 (*SCSIMAP)":PROCquit
+1270 IF L%=512 AND MP%<>1 PRINT "Drive ";D%;" has 512-byte sectors:"'"map it with 512 (*SCSIMAP), or format"'"it to 256 with HDFORM":PROCquit
+1280 IF L%<>256 AND L%<>512 PRINT "Drive ";D%;" has ";L%;"-byte sectors:"'"format it to 256 with HDFORM":PROCquit
+1290 IF N%=0 N%=FNfindsize
+1300 IF N%>&1FFFFF N%=&1FFFFF
+1310 PRINT "  ";N%;" sectors of ";L%;" bytes"
+1320 =N%
+1330 :
+1340 REM compare L% sectors at A% and B%
+1350 DEF FNdiff(A%,B%,L%)
+1360 !&70=A%:!&72=B%:?&74=L%:CALL cm%
+1370 =?&75
+1380 :
+1390 DEF PROCcasm
+1400 LOCAL Q%
+1410 FOR Q%=0 TO 2 STEP 2
+1420 P%=cm%
+1430 [OPT Q%
+1440 LDY #0:STY &75:LDX &74
+1450 .cl LDA (&70),Y:CMP (&72),Y:BNE cbad
+1460 INY:BNE cl:INC &71:INC &73:DEX:BNE cl:RTS
+1470 .cbad LDA #1:STA &75:RTS
+1480 ]
+1490 NEXT
+1500 ENDPROC
+1510 :
+1520 REM 6-byte SCSI command; R%=0 if OK
+1530 DEF PROCcmd(O%,P%,Q%,T%,U%,A%)
+1540 K%=TRUE:?X%=0:X%!1=A%:X%?5=O%:X%?6=P% OR D%*32
+1550 X%?7=Q%:X%?8=T%:X%?9=U%:X%?10=0:X%!11=0
+1560 A%=&72:CALL &FFF1:R%=?X%
+1570 ENDPROC
+1580 :
+1590 DEF PROCinquiry
+1600 LOCAL I%:FOR I%=0 TO 35:B%?I%=32:NEXT
+1610 PROCcmd(&12,0,0,0,36,B%)
+1620 IF R% PRINT "(no INQUIRY reply)":ENDPROC
+1630 inq$="":FOR I%=8 TO 35:inq$=inq$+CHR$(B%?I%):IF B%?I%>31 AND B%?I%<127 VDU B%?I%
+1640 NEXT:PRINT
+1650 ENDPROC
+1660 :
+1670 :
+1680 REM Clear any unit attention with our own REQUEST
+1690 REM SENSE first: ADFS hangs on an error from drives
+1700 REM that send no sense data for its length-0 request
+1710 REM first, before INQUIRY: a drive's first
+1720 REM command after a reset can fail with
+1730 REM unit attention
+1740 DEF PROCstart
+1750 PRINT "  Starting drive..."
+1760 PROCcmd(3,0,0,0,4,C%):PROCcmd(&1B,0,0,0,1,C%)
+1770 ENDPROC
+1780 :
+1790 REM L%=sector size, N%=sectors
+1800 DEF PROCsense
+1810 LOCAL I%:FOR I%=0 TO 11:B%?I%=0:NEXT
+1820 PROCcmd(&1A,0,0,0,12,B%)
+1830 IF R% ENDPROC
+1840 IF B%?3<8 R%=-1:ENDPROC
+1850 N%=B%?5*65536+B%?6*256+B%?7
+1860 L%=B%?9*65536+B%?10*256+B%?11
+1870 REM READ CAPACITY: MODE SENSE gives only
+1880 REM 24 bits, so wraps on drives over 4GB
+1890 PROCcmd(&25,0,0,0,0,B%):IF R%=0 N%=((B%?0*256+B%?1)*256+B%?2)*256+B%?3+1
+1900 R%=0
+1910 ENDPROC
+1920 :
+1930 REM size by binary search
+1940 DEF FNfindsize
+1950 LOCAL L%,H%,M%:L%=0:H%=&200000
+1960 REPEAT M%=(L%+H%) DIV 2
+1970 PROCcmd(8,M% DIV 65536,(M% DIV 256) AND 255,M% AND 255,1,B%)
+1980 IF R% H%=M% ELSE L%=M%
+1990 UNTIL H%-L%<2
+2000 =L%+1
+2010 :
+2020 REM ADFS map checksum of sector at A%
+2030 DEF FNsum(A%)
+2040 LOCAL S%,C%,I%:S%=255:C%=0
+2050 FOR I%=254 TO 0 STEP -1:S%=S%+A%?I%+C%:C%=S% DIV 256:S%=S% AND 255:NEXT
+2060 =S%
+2070 :
+2080 DEF FNyes(Q$)
+2090 LOCAL K$:PRINT Q$;" (Y/N)? ";
+2100 REPEAT K$=GET$:UNTIL INSTR("YyNn",K$)
+2110 PRINT K$:=INSTR("Yy",K$)>0
+2120 :
+2130 REM OSWORD &72 after *FADFS leaves ADFS
+2140 REM thinking drive 0 is mounted: remount
+2150 REM the source (the destination may be blank)
+2160 DEF PROCquit
+2170 IF NOT K% END
+2180 K%=FALSE:ON ERROR PRINT "(drive ";SD%;" can't be mounted)":END
+2190 OSCLI "MOUNT "+STR$SD%
+2200 END
+2210 :
+2220 REM *SCSIMAP's output, captured by a WRCHV
+2230 REM routine in the I/O processor (OSWORD 5/6
+2240 REM with a co-processor): code at h%, &1E Y,
+2250 REM &1F count, then the text from h%+&20
+2260 DEF PROCwasm
+2270 LOCAL Q%,I%,A%,X%,Y%
+2280 A%=&82:I%=(USR(&FFF4) AND &FFFF00) DIV 256:tb%=(I%<>&FFFF)
+2290 IF tb% THEN A%=&B4:X%=0:Y%=255:h%=(USR(&FFF4) AND &FF00) ELSE h%=wc%
+2300 FOR Q%=4 TO 6 STEP 2:P%=h%:O%=wc%
+2310 [OPT Q%
+2320 .wcap PHP:STY h%+&1E:LDY h%+&1F:CPY #255:BCS wq
+2330 STA h%+&20,Y:INC h%+&1F
+2340 .wq LDY h%+&1E:PLP:RTS
+2350 ]:NEXT
+2360 IF tb% THEN FOR I%=0 TO &1D:PROCpk(h%+I%,wc%?I%):NEXT
+2370 ENDPROC
+2380 :
+2390 REM a byte of I/O processor memory
+2400 DEF FNpk(a%)
+2410 LOCAL A%,X%,Y%:IF NOT tb% THEN =?a%
+2420 !ow%=a% OR &FFFF0000:A%=5:X%=ow%:Y%=ow% DIV 256:CALL &FFF1:=ow%?4
+2430 :
+2440 DEF PROCpk(a%,v%)
+2450 LOCAL A%,X%,Y%:IF NOT tb% THEN ?a%=v%:ENDPROC
+2460 !ow%=a% OR &FFFF0000:ow%?4=v%:A%=6:X%=ow%:Y%=ow% DIV 256:CALL &FFF1
+2470 ENDPROC
+2480 :
+2490 REM point WRCHV at A%
+2500 DEF PROCwv(A%)
+2510 PROCpk(&20E,A% AND 255):PROCpk(&20F,A% DIV 256)
+2520 ENDPROC
+2530 :
+2540 REM 1 if *SCSIMAP's line for drive D%
+2550 REM ends in 512 (-1: no such line)
+2560 DEF FNmap
+2570 LOCAL I%,n%,s$:n%=FNpk(h%+&1F):IF n%=0 THEN =-1
+2580 FOR I%=0 TO n%-1:s$=s$+CHR$FNpk(h%+&20+I%):NEXT
+2590 I%=INSTR(s$,"Drive "+STR$D%+" "):IF I%=0 THEN =-1
+2600 s$=MID$(s$,I%):s$=LEFT$(s$,INSTR(s$+CHR$10,CHR$10))
+2610 =-(INSTR(s$,"512")>0)
+2620 :
+2630 REM is the destination empty? Look for an
+2640 REM ADFS map (good checksums) and, if there
+2650 REM is one, show its title and space used,
+2660 REM and ask again
+2670 DEF PROCdest
+2680 LOCAL U%,N%,I%,T$
+2690 D%=DD%:PROCcmd(8,0,0,0,1,B1%):IF R% PRINT "Destination: can't read sector 0"'"(error &";~R%;"): not formatted?":ENDPROC
+2700 PROCcmd(8,0,0,1,1,B2%):IF R% ENDPROC
+2710 IF FNsum(B1%)<>B1%?255 OR FNsum(B2%)<>B2%?255 PRINT "Destination: empty (no ADFS map)":ENDPROC
+2720 N%=B2%?&FE DIV 3:IF N%>82 PRINT "Destination: empty (no ADFS map)":ENDPROC
+2730 U%=FN3(B1%+&FC):FOR I%=0 TO N%-1:U%=U%-FN3(B2%+I%*3):NEXT
+2740 PROCcmd(8,0,0,6,1,B1%):T$="":IF R%=0 T$=FNtitle(B1%+&D9)
+2750 PRINT '"Drive ";DD%;" already holds an ADFS disc:"
+2760 IF T$<>"" PRINT "  title """;T$;""""
+2770 PRINT "  ";U%;" sectors (";U% DIV 4;"K) in use"
+2780 IF NOT FNyes("Overwrite it") PROCquit
+2790 ENDPROC
+2800 :
+2810 REM the root directory's title (19
+2820 REM characters at most, ends at CR or 0)
+2830 DEF FNtitle(A%)
+2840 LOCAL I%,T$
+2850 FOR I%=0 TO 18:IF A%?I%<32 I%=18 ELSE T$=T$+CHR$(A%?I% AND 127)
+2860 NEXT
+2870 =T$
+2880 :

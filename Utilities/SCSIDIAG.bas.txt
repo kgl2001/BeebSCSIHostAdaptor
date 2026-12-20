@@ -1,185 +1,799 @@
-10 REM SCSIDIAG v5.1: talk to a SCSI drive
-20 REM directly (not through ADFS). The
-30 REM transfer runs in machine code at
-40 REM ADFS speed, with timeouts
-50 DIM C% 31,D% 1023,M% 400,R1% 11
-60 INPUT "Adaptor (&FC40=0, &FC44=1) ";H%
-70 H%=&FC40+H%*4
-80 INPUT "SCSI ID (0-7) ";I%
-90 INPUT "LUN (0-7) ";U%
-100 PROCasm
-110 PRINT "Bus now: ";FNst(?(H%+1))
-120 REPEAT
-130 PRINT '"1 TEST UNIT READY"
-140 PRINT "2 REQUEST SENSE, length 0"
-150 PRINT "3 REQUEST SENSE, length 4"
-160 PRINT "4 REQUEST SENSE, length 18"
-170 PRINT "5 INQUIRY"
-180 PRINT "6 START UNIT"
-190 PRINT "7 Read sector 0"
-200 PRINT "8 CHANGE DEFINITION to SCSI-1"
-210 PRINT "9 CHANGE DEFINITION to SCSI-2"
-220 PRINT "  (8, 9: not saved, power off undoes)"
-230 PRINT "10 MODE SENSE page 0, current"
-240 PRINT "11 MODE SENSE page 0, changeable"
-245 PRINT "12 START UNIT, then REQUEST SENSE"
-246 PRINT "13 TEST UNIT READY, then REQ SENSE"
-247 PRINT "14 SCSI-1, SAVED in the drive"
-248 PRINT "15 SCSI-2, SAVED (puts it back)"
-250 PRINT "0 Quit"
-260 INPUT "Command ";K%
-270 IF K%=1 PROCcmd(0,0,0)
-280 IF K%=2 PROCcmd(3,0,0)
-290 IF K%=3 PROCcmd(3,4,0)
-300 IF K%=4 PROCcmd(3,18,0)
-310 IF K%=5 PROCcmd(&12,36,0)
-320 IF K%=6 PROCcmd(&1B,1,0)
-330 IF K%=7 PROCcmd(8,1,0)
-340 IF K%=8 PROCdef(1,0)
-350 IF K%=9 PROCdef(3,0)
-360 IF K%=10 PROCcmd(&1A,255,0)
-370 IF K%=11 PROCcmd(&1A,255,&40)
-375 IF K%=12 PROCboth(&1B,1)
-376 IF K%=13 PROCboth(0,0)
-377 IF K%=14 THEN IF FNsure THEN PROCdef(1,1)
-378 IF K%=15 THEN IF FNsure THEN PROCdef(3,1)
-380 UNTIL K%=0
-390 END
-400 :
-410 REM status bits: 1 MSG, 2 BSY,
-420 REM &20 REQ, &40 I/O, &80 C/D
-430 DEF FNst(S%)
-440 LOCAL A$
-450 IF S% AND 2 A$="BSY " ELSE A$="free "
-460 IF S% AND &20 A$=A$+"REQ "+FNph(S%)
-470 =A$+"(&"+STR$~S%+")"
-480 :
-490 DEF FNph(S%)
-500 S%=S% AND &C1
-510 IF S%=&80 ="command "
-520 IF S%=0 ="data out "
-530 IF S%=&40 ="data in "
-540 IF S%=&C0 ="status "
-550 IF S%=&C1 ="message in "
-560 IF S%=&81 ="message out "
-570 ="phase &"+STR$~S%+" "
-580 :
-590 DEF PROCcmd(O%,L%,B%)
-600 C%?0=O%:C%?1=U%*32:C%?2=B%:C%?3=0:C%?4=L%:C%?5=0:Z%=6
-610 PROCrun
-620 ENDPROC
-630 :
-640 REM CHANGE DEFINITION (&40), 10 bytes,
-650 REM Save bit V%, definition parameter D%
-660 DEF PROCdef(D%,V%)
-670 LOCAL J%:FOR J%=0 TO 9:C%?J%=0:NEXT
-680 C%?0=&40:C%?1=U%*32:C%?2=V%:C%?3=D%:Z%=10
-690 PROCrun
-700 ENDPROC
-710 :
-711 DEF FNsure
-712 PRINT "This changes the drive's saved setting."
-713 PRINT "Sure (Y/N)? ";
-714 IF INSTR("Yy",GET$) PRINT "Yes":=TRUE
-715 PRINT "No":=FALSE
-716 :
-720 DEF PROCrun
-730 LOCAL N%
-740 PRINT "Sending ";
-750 FOR N%=0 TO Z%-1:PRINT ~C%?N%;" ";:NEXT:PRINT
-760 ?&77=Z%:CALL go
-770 PROCshow(&72)
-780 ENDPROC
-790 :
-800 REM a command, then REQUEST SENSE (length
-810 REM 0) straight after it, as ADFS does
-820 DEF PROCboth(O%,L%)
-830 LOCAL J%:FOR J%=0 TO 31:C%?J%=0:NEXT
-840 C%?0=O%:C%?1=U%*32:C%?4=L%
-850 C%?16=3:C%?17=U%*32
-855 INPUT "Delay before REQUEST SENSE (ms) ";T%
-856 ?&6E=T% MOD 256:?&6F=T% DIV 256
-860 PRINT "Sending ";~O%;" then 3 after ";T%;"ms"
-870 ?&77=6:CALL go2
-880 PRINT "First command:":PROCshow(R1%)
-890 PRINT "Then REQUEST SENSE:":PROCshow(&72)
-900 ENDPROC
-910 :
-912 REM results block: 0/1 data count, 4 command
-913 REM bytes, 6 data out, 7 status, 8 end, 9 msg,
-914 REM 10 last status reg, 11 flags
-915 DEF PROCshow(A%)
-916 LOCAL W%,J%,N%
-917 IF A%?8=3 PRINT "  Bus busy before select: ";FNst(A%?10):ENDPROC
-918 IF A%?8=4 PRINT "  No answer to selection. Press BREAK":PRINT "  before using ADFS: the adaptor is":PRINT "  still trying to select it.":ENDPROC
-919 IF A%?4<?&77 PRINT "  Drive took ";A%?4;" of ";?&77;" command bytes"
-920 IF A%?11 AND 4 PRINT "  Drive wanted more command bytes"
-921 IF A%?6 PRINT "  Data out wanted: sent ";A%?6;" zero bytes"
-922 W%=A%?0+256*A%?1:J%=W%:IF J%>80 J%=80
-923 IF A%<>&72 J%=0
-924 IF W% PRINT "  Data in (";W%;" bytes):":FOR N%=0 TO J%-1:PRINT RIGHT$("0"+STR$~D%?N%,2);" ";:NEXT:PRINT
-925 IF W%>J% AND J% PRINT "  (first ";J%;" shown)"
-926 IF A%?11 AND 1 PRINT "  Status &";~A%?7;" after ";W%;" data bytes" ELSE PRINT "  No status byte"
-927 IF A%?11 AND 2 PRINT "  Message in &";~A%?9
-928 IF A%?8=0 PRINT "  Bus free"
-929 IF A%?8=1 PRINT "  TIMED OUT: ";FNst(A%?10)
-930 IF A%?8=2 PRINT "  Unknown phase: ";FNst(A%?10)
-931 ENDPROC
-939 :
-940 REM zero page: &70/1 data pointer, &72/3 data
-950 REM count, &74/5 timeout, &76 command bytes
-960 REM sent, &77 command length, &78 data out
-970 REM count, &79 status, &7A end (0 bus free,
-980 REM 1 timeout, 2 unknown phase, 3 busy, 4 no
-985 REM answer to selection), &7B message,
-990 REM &7C last status reg, &7D flags (1 status,
-1000 REM 2 message, 4 drive wanted more command)
-1010 DEF PROCasm
-1020 LOCAL Q%
-1030 FOR Q%=0 TO 2 STEP 2
-1040 P%=M%
-1050 [OPT Q%
-1060 .go LDA #D% MOD 256:STA &70:LDA #D% DIV 256:STA &71
-1070 LDA #0:STA &72:STA &73:STA &76:STA &78:STA &7A:STA &7D
-1071 STA &74:STA &75
-1072 .s1 LDA H%+1:STA &7C:AND #2:BEQ sfree
-1073 INC &74:BNE s1:INC &75:BNE s1:LDA #3:STA &7A:RTS
-1074 .sfree LDA #2^I%:STA H%:STA H%+2
-1075 LDA #0:STA &74:STA &75
-1076 .s2 LDA H%+1:AND #2:BNE sok
-1077 INC &74:BNE s2:INC &75:BNE s2
-1078 LDA #0:STA H%:LDA #4:STA &7A:RTS
-1079 .sok
-1080 LDX #0
-1090 .wait LDA #0:STA &74:STA &75
-1100 .w1 LDA H%+1:STA &7C:AND #&22:CMP #2:BNE got
-1110 INC &74:BNE w1:INC &75:BNE w1
-1120 LDA #1:STA &7A:RTS
-1130 .got LDA &7C:AND #2:BNE busy:RTS
-1140 .busy LDA &7C:AND #&C1
-1150 CMP #&80:BEQ cmd
-1160 CMP #&40:BEQ din
-1170 CMP #&C0:BEQ stat
-1180 CMP #&C1:BEQ msg
-1190 CMP #0:BEQ dout
-1200 LDA #2:STA &7A:RTS
-1210 .cmd CPX &77:BCS extra
-1220 LDA C%,X:STA H%:INX:STX &76:JMP wait
-1230 .extra LDA #0:STA H%:LDA &7D:ORA #4:STA &7D:JMP wait
-1240 .din LDA H%:LDY &73:CPY #4:BCS cnt
-1250 LDY #0:STA (&70),Y:INC &70:BNE cnt:INC &71
-1260 .cnt INC &72:BNE wait:INC &73:JMP wait
-1270 .stat LDA H%:STA &79:LDA &7D:ORA #1:STA &7D:JMP wait
-1280 .msg LDA H%:STA &7B:LDA &7D:ORA #2:STA &7D:JMP wait
-1290 .dout LDA #0:STA H%:INC &78:JMP wait
-1295 .go2 JSR go
-1296 LDX #11:.cp LDA &72,X:STA R1%,X:DEX:BPL cp
-1297 LDX #9:.cp2 LDA C%+16,X:STA C%,X:DEX:BPL cp2
-1298 LDA &6E:ORA &6F:BEQ nod
-1299 .dl LDY #0:.d1 NOP:NOP:DEY:BNE d1
-1301 LDA &6E:BNE dd:DEC &6F:.dd DEC &6E
-1302 LDA &6E:ORA &6F:BNE dl
-1303 .nod JMP go
-1304 ]
-1310 NEXT
-1320 ENDPROC
+10 REM SCSIDIAG v6.1: talk to a SCSI drive
+20 REM directly (not through ADFS); with a
+30 REM co-processor its code runs in the I/O
+40 REM processor (PROCtube). The
+50 REM transfer runs in machine code at
+60 REM ADFS speed, with timeouts
+70 REM Screen: Mode 7, a header in rows 0-3,
+80 REM a graphics line in row 4
+90 REM with the target and what is known of
+100 REM the drive, and a window below it
+110 MODE 7:VDU 23,1,0;0;0;0;
+120 DIM C% 31,D% 1023,M% 400,R1% 11
+130 H%=&FC40:I%=0:U%=0:PROCclrhd
+140 PROCtube:PROCasm
+150 REM Escape, or any error: back to the menu
+160 ON ERROR PROCuv:OSCLI "FX4,0":VDU 26:PROCdraw:IF ERR<>17 PRINT:PRINT " ";:REPORT:PRINT " at line ";ERL:PROCkey:GOTO 180 ELSE GOTO 180
+170 PROCdraw:PROCtarget:PROCkey:PROCdraw
+180 REPEAT
+190 VDU 23,1,0;0;0;0;:CLS:PROCmenu
+200 REPEAT K$=GET$:IF K$>="a" K$=CHR$(ASC K$-32)
+210 UNTIL INSTR("123456789FTXQ",K$)
+220 CLS
+230 IF K$="1" PROChd("Drive summary"):PROCinfo
+240 IF K$="2" PROChd("TEST UNIT READY"):PROCcmd(0,0,0):PROChint
+250 IF K$="3" PROCrs
+260 IF K$="4" PROChd("INQUIRY"):PROCcmd(&12,36,0):IF FNok PROCinqd
+270 IF K$="5" PROCcap5
+280 IF K$="6" PROCms
+290 IF K$="7" PROCsector
+300 IF K$="8" PROCss
+310 IF K$="9" PROCmode
+320 IF K$="F" PROCfmt
+330 IF K$="T" PROCtarget
+340 IF K$="X" PROCexpert
+350 IF K$<>"Q" PROCkey:PROCdraw
+360 UNTIL K$="Q"
+370 VDU 26:CLS:VDU 23,1,1;0;0;0;:PROCuv
+380 END
+390 :
+400 DEF PROCmenu
+410 PRINT CHR$131;"Information"
+420 PRINT " ";FNi("1","Drive summary",19);FNi("5","READ CAPACITY",19)
+430 PRINT " ";FNi("2","TEST UNIT READY",19);FNi("6","MODE SENSE",19)
+440 PRINT " ";FNi("3","REQUEST SENSE",19);FNi("7","Read a sector",19)
+450 PRINT " ";FNi("4","INQUIRY",19)
+460 PRINT 'CHR$131;"Control"
+470 PRINT " ";FNi("8","START / STOP unit",38)
+480 PRINT 'CHR$131;"Changes to the drive"
+490 PRINT " ";FNi("9","SCSI-1 / SCSI-2 mode",38)
+500 PRINT " ";FNi("F","Low-level format (erases all)",38)
+510 PRINT 'CHR$131;"Other"
+520 PRINT " ";FNi("T","Change target",19);FNi("X","Expert tests",19)
+530 PRINT " ";FNi("Q","Quit",19)
+540 PRINT 'CHR$134;"Press a key"
+550 ENDPROC
+560 :
+570 REM a menu entry: key in green, text in
+580 REM white, padded to W% columns
+590 DEF FNi(K$,T$,W%)
+600 =LEFT$(CHR$130+K$+CHR$135+T$+STRING$(W%," "),W%)
+610 :
+620 DEF PROChd(T$)
+630 PRINT CHR$131;T$
+640 ENDPROC
+650 :
+660 DEF PROCkey
+670 PRINT 'CHR$134;"Press a key";
+680 E%=GET
+690 ENDPROC
+700 :
+710 REM after a raw command: point at
+720 REM REQUEST SENSE if it failed (it isn't
+730 REM sent here, so nothing is cleared)
+740 DEF PROChint
+750 IF ?&7A=0 IF ?&7D AND 1 IF (?&79 AND &3E)=2 PRINT CHR$129;"Check condition:";CHR$135;"3 shows why"
+760 ENDPROC
+770 :
+780 REM ---- the header, rows 0-3, and a line
+790 REM of sixels (middle row: &AC) in row 4 ----
+800 DEF PROCclrhd
+810 HV$="":HL$="":HS$="not checked":HR%=0:HN=0:HB%=0:HM%=0:HZ%=0
+820 ENDPROC
+830 :
+840 DEF PROCdraw
+850 LOCAL X%,Y%,A$
+860 X%=POS:Y%=VPOS
+870 VDU 26
+880 PRINT TAB(0,0);FNp(CHR$132+CHR$157+CHR$131+"SCSIDIAG 6.1"+CHR$135+"&"+STR$~H%+"  ID "+STR$I%+"  LUN "+STR$U%)
+890 A$=HV$:IF A$="" A$="(drive not identified)"
+900 PRINT FNp(CHR$135+LEFT$(A$,30)+CHR$134+HL$)
+910 IF HR%=1 A$=CHR$130+"Ready" ELSE A$=CHR$129+HS$
+920 IF HB% A$=A$+CHR$135+STR$HB%+" x "+FNd(HN)+" "+FNd(INT(HN*HB%/1048576+.5))+"MB"
+930 IF HB%=0 IF HM% A$=A$+CHR$135+STR$HM%+"-byte blocks"
+940 PRINT FNp(A$)
+950 PRINT FNp(CHR$134+"ADFS"+FNadfs)
+960 PRINT CHR$148;STRING$(39,CHR$&AC);
+970 VDU 28,0,24,39,5
+980 IF Y%<0 OR Y%>19 Y%=0
+990 VDU 31,X%,Y%
+1000 ENDPROC
+1010 :
+1020 REM pad to 39 columns (a full 40 wraps)
+1030 DEF FNp(A$)=LEFT$(A$+STRING$(39," "),39)
+1040 :
+1050 DEF FNadfs
+1060 LOCAL A$
+1070 IF HZ%=2 =CHR$129+"hangs on errors: use SCSI-1"
+1080 IF HB%=0 =CHR$135+"not known"
+1090 IF HB%=512 A$=CHR$131+"needs 512 in *SCSIMAP"
+1100 IF HB%=256 A$=CHR$130+"OK"
+1110 IF A$="" =CHR$129+"needs a format to 256"
+1120 IF HN>&1FFFFF A$=A$+CHR$135+"(first &1FFFFF)"
+1130 =A$
+1140 :
+1150 REM ---- target ----
+1160 DEF PROCtarget
+1170 LOCAL A%,B%,E%
+1180 PROChd("Choose the drive")
+1190 PRINT " Adaptors: 0=&FC40 1=&FC44"'"           2=&FC48 3=&FC4C"
+1200 PRINT " Press a number, or RETURN to keep the"'" value shown."'
+1210 A%=FNpick("Adaptor",3,(H%-&FC40) DIV 4)
+1220 B%=FNpick("SCSI ID",7,I%)
+1230 E%=FNpick("LUN    ",7,U%)
+1240 H%=&FC40+A%*4:I%=B%:U%=E%
+1250 PROCasm:PROCclrhd:PROCdraw
+1260 CLS:PROChd("Drive summary")
+1270 PROCinfo
+1280 ENDPROC
+1290 :
+1300 REM one setting, by a single key: 0 to M%,
+1310 REM or RETURN for the current value C%
+1320 DEF FNpick(T$,M%,C%)
+1330 LOCAL K$
+1340 PRINT CHR$130;T$;" (0-";M%;")";CHR$135;": ";C%;CHR$8;
+1350 REPEAT K$=GET$:UNTIL K$=CHR$13 OR (K$>="0" AND K$<=STR$M%)
+1360 IF K$<>CHR$13 C%=VAL K$
+1370 PRINT ;C%
+1380 =C%
+1390 :
+1400 REM ---- commands from the menu ----
+1410 DEF PROCrs
+1420 LOCAL L%
+1430 PROChd("REQUEST SENSE")
+1440 VDU 23,1,1;0;0;0;:REPEAT INPUT " Length (0, 4 or 18) ";L%:UNTIL L%=0 OR L%=4 OR L%=18:VDU 23,1,0;0;0;0;
+1450 PROCcmd(3,L%,0)
+1460 IF ?&7A=0 AND FNn>0 PRINT " Means: ";FNsense
+1470 ENDPROC
+1480 :
+1490 DEF PROCcap5
+1500 PROChd("READ CAPACITY"):PROCrc
+1510 IF FNok PROCcapd ELSE PROChint
+1520 ENDPROC
+1530 :
+1540 DEF PROCms
+1550 LOCAL A$
+1560 PROChd("MODE SENSE, page 0")
+1570 PRINT " 1 current values, 2 changeable"
+1580 REPEAT A$=GET$:UNTIL A$="1" OR A$="2"
+1590 PROCcmd(&1A,255,&40*(A$="2")*-1)
+1600 PROChint
+1610 ENDPROC
+1620 :
+1630 DEF PROCss
+1640 LOCAL A$
+1650 PROChd("START / STOP unit")
+1660 PRINT " 1 START (spin up), 2 STOP (spin down)"
+1670 REPEAT A$=GET$:UNTIL A$="1" OR A$="2"
+1680 REM a drive reports only once its spindle
+1690 REM has started or stopped: allow a minute
+1700 PRINT " Waiting for the drive (up to a minute)"
+1710 C%?0=&1B:C%?1=U%*32:C%?2=0:C%?3=0:C%?4=-(A$="1"):C%?5=0
+1720 PRINT " Sending 1B 0 0 0 ";C%?4;" 0"
+1730 ?&7E=128:?&7F=0:?&82=0:?&77=6:PROCx(golong)
+1740 PROCshow(&72)
+1750 PROChint
+1760 ENDPROC
+1770 :
+1780 DEF PROCmode
+1790 LOCAL A$,V%
+1800 PROChd("SCSI-1 / SCSI-2 mode")
+1810 PRINT " (CHANGE DEFINITION; not every drive"'" has it)"
+1820 PRINT " 1 SCSI-1, 2 SCSI-2"
+1830 REPEAT A$=GET$:UNTIL A$="1" OR A$="2"
+1840 V%=FNask("Save it in the drive")
+1850 IF V% IF NOT FNsure ENDPROC
+1860 IF NOT V% PRINT " (until the drive is switched off)"
+1870 PROCdef(2*VAL A$-1,-V%)
+1880 PROChint
+1890 PROCkey:CLS:PROChd("Drive summary"):PROCinfo
+1900 ENDPROC
+1910 :
+1920 REM ---- read a sector, and show it ----
+1930 DEF PROCsector
+1940 LOCAL S$,s,P%,K%,G%
+1950 PROChd("Read a sector")
+1960 VDU 23,1,1;0;0;0;:INPUT " Sector (decimal, or &hex) ";S$:VDU 23,1,0;0;0;0;
+1970 IF S$="" ENDPROC
+1980 s=EVAL(S$):IF s<0 s=s+2^32
+1990 REM cursor keys give codes 136-139 while
+2000 REM browsing (*FX4,1); put back on the way
+2010 REM out, and by the error handler
+2020 *FX4,1
+2030 P%=0:G%=TRUE
+2040 REPEAT
+2050 IF G% PROCrd(s):G%=FALSE
+2060 CLS:IF RO% PROCpage(s,P%) ELSE PRINT CHR$131;"Sector &";FNh(s);" (";FNd(s);")":PRINT " Read failed":PROCwhy
+2070 PRINT TAB(0,19);CHR$134;"Up/Down page  Left/Right sector  Q";
+2080 REPEAT K%=GET:UNTIL K%>=136 AND K%<=139 OR K%=81 OR K%=113
+2090 IF K%=139 AND P%>0 P%=P%-1
+2100 IF K%=138 AND RO% IF (P%+1)*128<RW% P%=P%+1
+2110 IF K%=136 AND s>0 s=s-1:G%=TRUE
+2120 IF K%=137 s=s+1:G%=TRUE
+2130 UNTIL K%=81 OR K%=113
+2140 *FX4,0
+2150 CLS
+2160 ENDPROC
+2170 :
+2180 REM read sector s into D%: RO% TRUE if it
+2190 REM worked, RW% bytes
+2200 DEF PROCrd(s)
+2210 LOCAL J%
+2220 FOR J%=0 TO 9:C%?J%=0:NEXT
+2230 IF s<&200000 C%?0=8:C%?1=U%*32+INT(s/65536):C%?2=(s DIV 256) AND 255:C%?3=s MOD 256 AND 255:C%?4=1:?&77=6
+2240 IF s>=&200000 C%?0=&28:C%?1=U%*32:C%?2=INT(s/2^24):C%?3=INT(s/65536) AND 255:C%?4=INT(s/256) AND 255:C%?5=FNlo(s):C%?8=1:?&77=10
+2250 PROCx(go):RW%=FNn
+2260 RO%=FNok AND RW%>0
+2270 IF RW%>1024 RW%=1024
+2280 ENDPROC
+2290 :
+2300 REM 128 bytes of D% from P%*128, 8 a row,
+2310 REM with the characters on the right
+2320 DEF PROCpage(s,P%)
+2330 LOCAL O%,J%,B%,A$,T$,E%
+2340 O%=P%*128:E%=O%+127:IF E%>RW%-1 E%=RW%-1
+2350 PRINT CHR$131;"Sector &";FNh(s);" (";FNd(s);")";CHR$135;"&";~O%;"-&";~E%
+2360 FOR O%=O% TO E% STEP 8
+2370 A$=CHR$134+RIGHT$("00"+STR$~O%,3)+CHR$135:T$=""
+2380 FOR J%=O% TO O%+7
+2390 IF J%<RW% B%=D%?J%:A$=A$+RIGHT$("0"+STR$~B%,2)+" ":IF B%<32 OR B%>126 T$=T$+"." ELSE IF J%<RW% T$=T$+CHR$B%
+2400 IF J%>=RW% A$=A$+"   "
+2410 NEXT
+2420 PRINT A$;CHR$130;T$
+2430 NEXT
+2440 ENDPROC
+2450 :
+2460 REM ---- expert tests ----
+2470 DEF PROCexpert
+2480 LOCAL A$
+2490 PROChd("Expert tests")
+2500 PRINT " A command, then REQUEST SENSE length 0"
+2510 PRINT " after a delay, as ADFS does after an"
+2520 PRINT " error. Shows both results."
+2530 PRINT '" 1 START UNIT, then REQUEST SENSE"
+2540 PRINT " 2 TEST UNIT READY, then REQUEST SENSE"
+2550 PRINT '" 3 Co-processor log"
+2560 PRINT " Any other key: back"
+2570 A$=GET$
+2580 IF A$<>"1" AND A$<>"2" AND A$<>"3" ENDPROC
+2590 IF A$="3" CLS:PROChd("Co-processor log"):PROClog:ENDPROC
+2600 CLS:PROChd("Expert tests")
+2610 IF A$="1" PROCboth(&1B,1)
+2620 IF A$="2" PROCboth(0,0)
+2630 ENDPROC
+2640 :
+2650 REM status bits: 1 MSG, 2 BSY,
+2660 REM &20 REQ, &40 I/O, &80 C/D
+2670 DEF FNst(S%)
+2680 LOCAL A$
+2690 IF S% AND 2 A$="BSY " ELSE A$="free "
+2700 IF S% AND &20 A$=A$+"REQ "+FNph(S%)
+2710 =A$+"(&"+STR$~S%+")"
+2720 :
+2730 DEF FNph(S%)
+2740 S%=S% AND &C1
+2750 IF S%=&80 ="command "
+2760 IF S%=0 ="data out "
+2770 IF S%=&40 ="data in "
+2780 IF S%=&C0 ="status "
+2790 IF S%=&C1 ="message in "
+2800 IF S%=&81 ="message out "
+2810 ="phase &"+STR$~S%+" "
+2820 :
+2830 DEF PROCcmd(O%,L%,B%)
+2840 C%?0=O%:C%?1=U%*32:C%?2=B%:C%?3=0:C%?4=L%:C%?5=0:Z%=6
+2850 PROCrun
+2860 ENDPROC
+2870 :
+2880 REM CHANGE DEFINITION (&40), 10 bytes,
+2890 REM Save bit V%, definition parameter D%
+2900 DEF PROCdef(D%,V%)
+2910 LOCAL J%:FOR J%=0 TO 9:C%?J%=0:NEXT
+2920 C%?0=&40:C%?1=U%*32:C%?2=V%:C%?3=D%:Z%=10
+2930 PROCrun
+2940 ENDPROC
+2950 :
+2960 DEF PROCrc
+2970 LOCAL J%:FOR J%=0 TO 9:C%?J%=0:NEXT
+2980 C%?0=&25:C%?1=U%*32:Z%=10:PROCrun
+2990 ENDPROC
+3000 :
+3010 DEF FNsure
+3020 PRINT " This changes the drive's saved"'" setting."
+3030 =FNask("Sure")
+3040 :
+3050 DEF FNask(Q$)
+3060 PRINT " ";Q$;" (Y/N)? ";
+3070 IF INSTR("Yy",GET$) PRINT "Yes":=TRUE
+3080 PRINT "No":=FALSE
+3090 :
+3100 DEF PROCrun
+3110 LOCAL N%
+3120 PRINT " Sending ";
+3130 FOR N%=0 TO Z%-1:PRINT ;~C%?N%;" ";:NEXT:PRINT
+3140 ?&77=Z%:PROCx(go)
+3150 PROCshow(&72)
+3160 ENDPROC
+3170 :
+3180 REM a command, then REQUEST SENSE (length
+3190 REM 0) straight after it, as ADFS does
+3200 DEF PROCboth(O%,L%)
+3210 LOCAL J%,T%:FOR J%=0 TO 31:C%?J%=0:NEXT
+3220 C%?0=O%:C%?1=U%*32:C%?4=L%
+3230 C%?16=3:C%?17=U%*32
+3240 VDU 23,1,1;0;0;0;:INPUT " Delay before REQUEST SENSE (ms) ";T%:VDU 23,1,0;0;0;0;
+3250 ?&6E=T% MOD 256:?&6F=T% DIV 256
+3260 PRINT " Sending ";~O%;" then 3 after ";T%;"ms"
+3270 ?&77=6:PROCx(go2)
+3280 PRINT CHR$131;"First command:":PROCshow(R1%)
+3290 PRINT CHR$131;"Then REQUEST SENSE:":PROCshow(&72)
+3300 ENDPROC
+3310 :
+3320 REM results block: 0/1 data count, 4 command
+3330 REM bytes, 6 data out, 7 status, 8 end, 9 msg,
+3340 REM 10 last status reg, 11 flags
+3350 DEF PROCshow(A%)
+3360 LOCAL W%,J%,N%
+3370 IF A%?8=3 PRINT "  Bus busy before select: ";FNst(A%?10):ENDPROC
+3380 IF A%?8=4 PRINT CHR$129;"No answer to selection.";CHR$135'"  Press BREAK before using ADFS: the"'"  adaptor is still trying to select it.":ENDPROC
+3390 IF A%?4<?&77 PRINT "  Drive took ";A%?4;" of ";?&77;" command bytes"
+3400 IF A%?11 AND 4 PRINT "  Drive wanted more command bytes"
+3410 IF A%?6 PRINT "  Data out: sent ";A%?6;" bytes"
+3420 W%=A%?0+256*A%?1:J%=W%:IF J%>64 J%=64
+3430 IF A%<>&72 J%=0
+3440 IF W% PRINT "  Data in (";W%;" bytes):"
+3450 IF J% PROChex(J%)
+3460 IF W%>J% AND J% PRINT "  (first ";J%;" shown)"
+3470 IF A%?11 AND 1 PRINT "  Status &";~A%?7;" after ";W%;" data bytes" ELSE PRINT "  No status byte"
+3480 IF A%?11 AND 2 PRINT "  Message in &";~A%?9
+3490 IF A%?8=0 PRINT "  Bus free"
+3500 IF A%?8=1 PRINT CHR$129;"TIMED OUT: ";FNst(A%?10)
+3510 IF A%?8=2 PRINT CHR$129;"Unknown phase: ";FNst(A%?10)
+3520 ENDPROC
+3530 :
+3540 REM the first J% bytes of D%, 12 a row
+3550 DEF PROChex(J%)
+3560 LOCAL N%
+3570 FOR N%=0 TO J%-1:IF N% MOD 12=0 PRINT "  ";
+3580 PRINT RIGHT$("0"+STR$~D%?N%,2);" ";:IF N% MOD 12=11 PRINT
+3590 NEXT:IF J% MOD 12 PRINT
+3600 ENDPROC
+3610 :
+3620 REM zero page: &70/1 data pointer, &72/3 data
+3630 REM count, &74/5 timeout, &76 command bytes
+3640 REM sent, &77 command length, &78 data out
+3650 REM count, &79 status, &7A end (0 bus free, 1
+3660 REM timed out, 2 unknown phase, 3 bus busy,
+3670 REM 4 no answer to select), &7B message, &7C
+3680 REM last status reg, &7D flags (1 status,
+3690 REM 2 message, 4 drive wanted more command)
+3700 REM &7E/F: extra timeout, units of 65536
+3710 REM polls, about half a second each (go
+3720 REM sets 20, about 10 seconds a step, as
+3730 REM some drives take seconds; golong:
+3740 REM the caller's)
+3750 REM &80/1 its count, &82: data out from the
+3760 REM buffer if set, else zeros (go sets 0)
+3770 DEF PROCasm
+3780 LOCAL Q%
+3790 FOR Q%=4 TO 6 STEP 2
+3800 P%=io%:O%=M%
+3810 [OPT Q%
+3820 .go LDA #20:STA &7E:LDA #0:STA &7F:STA &82
+3830 .golong LDA #iD% MOD 256:STA &70:LDA #iD% DIV 256:STA &71
+3840 LDA #0:STA &72:STA &73:STA &76:STA &78:STA &7A:STA &7D
+3850 STA &74:STA &75
+3860 .s1 LDA H%+1:STA &7C:AND #2:BEQ sfree
+3870 INC &74:BNE s1:INC &75:BNE s1:LDA #3:STA &7A:RTS
+3880 .sfree LDA #2^I%:STA H%:STA H%+2
+3890 LDA #0:STA &74:STA &75
+3900 .s2 LDA H%+1:AND #2:BNE sok
+3910 INC &74:BNE s2:INC &75:BNE s2
+3920 LDA #0:STA H%:LDA #4:STA &7A:RTS
+3930 .sok
+3940 LDX #0
+3950 .wait LDA #0:STA &74:STA &75:LDA &7E:STA &80:LDA &7F:STA &81
+3960 .w1 LDA H%+1:STA &7C:AND #&22:CMP #2:BNE got
+3970 INC &74:BNE w1:INC &75:BNE w1
+3980 LDA &80:BNE o1:LDA &81:BEQ tmo:DEC &81:.o1 DEC &80:JMP w1
+3990 .tmo LDA #1:STA &7A:RTS
+4000 .got LDA &7C:AND #2:BNE busy:RTS
+4010 .busy LDA &7C:AND #&C1
+4020 CMP #&80:BEQ cmd
+4030 CMP #&40:BEQ din
+4040 CMP #&C0:BEQ stat
+4050 CMP #&C1:BEQ msg
+4060 CMP #0:BEQ dout
+4070 LDA #2:STA &7A:RTS
+4080 .cmd CPX &77:BCS extra
+4090 LDA iC%,X:STA H%:INX:STX &76:JMP wait
+4100 .extra LDA #0:STA H%:LDA &7D:ORA #4:STA &7D:JMP wait
+4110 .din LDA H%:LDY &73:CPY #4:BCS cnt
+4120 LDY #0:STA (&70),Y:INC &70:BNE cnt:INC &71
+4130 .cnt INC &72:BNE jw:INC &73:.jw JMP wait
+4140 .stat LDA H%:STA &79:LDA &7D:ORA #1:STA &7D:JMP wait
+4150 .msg LDA H%:STA &7B:LDA &7D:ORA #2:STA &7D:JMP wait
+4160 .dout LDA #0:LDY &82:BEQ dz:LDY #0:LDA (&70),Y:INC &70:BNE dz:INC &71
+4170 .dz STA H%:INC &78:JMP wait
+4180 .go2 JSR go
+4190 LDX #11:.cp LDA &72,X:STA iR%,X:DEX:BPL cp
+4200 LDX #9:.cp2 LDA iC%+16,X:STA iC%,X:DEX:BPL cp2
+4210 LDA &6E:ORA &6F:BEQ nod
+4220 .dl LDY #0:.d1 NOP:NOP:DEY:BNE d1
+4230 LDA &6E:BNE dd:DEC &6F:.dd DEC &6E
+4240 LDA &6E:ORA &6F:BNE dl
+4250 .nod JMP go
+4260 ]
+4270 NEXT
+4280 L0%=O%-M%
+4290 IF tb% FOR Q%=0 TO O%-M%-1:IF M%?Q%<>M0%?Q% OR NOT sn% PROCpk(io%+Q%,M%?Q%):M0%?Q%=M%?Q%
+4300 IF tb% NEXT:sn%=TRUE
+4310 ENDPROC
+4320 :
+4330 REM ---- drive summary: reads only, changes
+4340 REM nothing. TEST UNIT READY, INQUIRY,
+4350 REM REQUEST SENSE length 0, READ CAPACITY
+4360 REM and MODE SENSE. Fills in the header.
+4370 DEF PROCinfo
+4380 LOCAL G%,W%,N%
+4390 SP$=""
+4400 PROCclrhd
+4410 PRINT " Bus now    : ";FNst(FNpk(H%+1))
+4420 PROCq(0,0)
+4430 IF ?&7A HS$="No answer":IF ?&7A=3 HS$="Bus busy"
+4440 IF ?&7A PROCshow(&72):ENDPROC
+4450 REM a check condition straight after a
+4460 REM reset is usually unit attention:
+4470 REM read the sense to clear it, then retry
+4480 G%=FNok:IF NOT G% PROCq(3,18):PROCq(0,0):G%=FNok
+4490 REM still not ready: the drive may wait
+4500 REM for START UNIT before spinning up
+4510 IF NOT G% PROCspin
+4520 IF G% PRINT " Ready      : yes";SP$:HR%=1 ELSE PROCq(3,18):HS$=FNsense:PRINT " Ready      : no, ";HS$:HR%=2
+4530 IF NOT G% N%=FNnr
+4540 IF LEN HS$>21 HS$=LEFT$(HS$,21)
+4550 PROCinq
+4560 PROCs0
+4570 PROCcap
+4580 PROCmsense
+4590 IF N% PRINT " (8 starts the drive, then 1 again)"
+4600 ENDPROC
+4610 :
+4620 REM START UNIT (long timeout, as the
+4630 REM drive may only answer once spun up),
+4640 REM then TEST UNIT READY each second for
+4650 REM up to 30 seconds. SP$ says it was sent
+4660 DEF PROCspin
+4670 LOCAL T%,J%
+4680 SP$=" (after START)"
+4690 PRINT " Starting   : ";
+4700 C%?0=&1B:C%?1=U%*32:C%?2=0:C%?3=0:C%?4=1:C%?5=0
+4710 ?&7E=128:?&7F=0:?&82=0:?&77=6:PROCx(golong)
+4720 IF NOT FNok PRINT "refused":PROCq(0,0):ENDPROC
+4730 PROCq(3,18):J%=0
+4740 REPEAT PROCq(0,0):G%=FNok:IF NOT G% PROCq(3,18):T%=TIME:REPEAT UNTIL TIME>T%+100
+4750 J%=J%+1:UNTIL G% OR J%>30
+4760 IF G% PRINT "spun up" ELSE PRINT "no answer in 30s":PROCq(0,0)
+4770 ENDPROC
+4780 :
+4790 REM sense data in D% says "not ready"
+4800 DEF FNnr
+4810 IF FNn>2 AND (D%?0 AND &70)=&70 =(D%?2 AND 15)=2
+4820 IF FNn THEN =(D%?0 AND &7F)=4
+4830 =FALSE
+4840 :
+4850 DEF PROCinq
+4860 PROCq(&12,36)
+4870 IF NOT FNok OR FNn<5 PRINT " INQUIRY    : failed":PROCwhy:ENDPROC
+4880 PROCinqd
+4890 ENDPROC
+4900 :
+4910 REM decode INQUIRY data in D%
+4920 DEF PROCinqd
+4930 LOCAL T%,A%,F%,W%
+4940 W%=FNn
+4950 IF W%<5 ENDPROC
+4960 T%=D%?0 AND &1F
+4970 IF (D%?0 AND &E0)=&60 OR T%=&1F PRINT " Device     : none at this LUN":HV$="(no device at this LUN)":ENDPROC
+4980 PRINT " Device     : ";FNtype(T%);:IF D%?1 AND &80 PRINT ", removable" ELSE PRINT
+4990 IF W%>=36 PRINT " Vendor     : ";FNstr(8,8)'" Product    : ";FNstr(16,16)'" Revision   : ";FNstr(32,4):HV$=FNstr(8,8)+" "+FNstr(16,16)+" "+FNstr(32,4)
+5000 A%=D%?2 AND 7:F%=D%?3 AND 15
+5010 HL$=FNlev
+5020 PRINT " SCSI mode  : ";HL$;" (ANSI ";A%;", fmt ";F%;")"
+5030 ENDPROC
+5040 :
+5050 DEF FNtype(T%)
+5060 IF T%=0 ="disc"
+5070 IF T%=1 ="tape"
+5080 IF T%=4 ="WORM"
+5090 IF T%=5 ="CD-ROM"
+5100 IF T%=7 ="optical"
+5110 ="type &"+STR$~T%
+5120 :
+5130 DEF FNlev
+5140 IF A%>=3 ="SCSI-3+"
+5150 IF A%=2 ="SCSI-2"
+5160 IF A%=0 AND F%=1 ="CCS"
+5170 ="SCSI-1"
+5180 :
+5190 REM ADFS asks for its error details
+5200 REM with REQUEST SENSE length 0, which
+5210 REM SCSI-1 reads as 4 bytes
+5220 DEF PROCs0
+5230 LOCAL W%
+5240 PROCq(3,0):W%=FNn
+5250 IF W%>=4 PRINT " Sense len 0: ";W%;" bytes (ADFS OK)":HZ%=1:ENDPROC
+5260 HZ%=2
+5270 PRINT " Sense len 0: ";W%;" bytes: ADFS hangs"
+5280 PRINT "  on a disc error. Use SCSI-1 mode (9)"
+5290 ENDPROC
+5300 :
+5310 DEF PROCcap
+5320 PROCrc2
+5330 IF NOT FNok OR FNn<8 PRINT " Capacity   : READ CAPACITY failed":PROCwhy:ENDPROC
+5340 PROCcapd
+5350 ENDPROC
+5360 :
+5370 REM READ CAPACITY, without output
+5380 DEF PROCrc2
+5390 LOCAL J%
+5400 FOR J%=0 TO 9:C%?J%=0:NEXT
+5410 C%?0=&25:C%?1=U%*32:?&77=10:PROCx(go)
+5420 ENDPROC
+5430 :
+5440 REM decode READ CAPACITY data in D%
+5450 DEF PROCcapd
+5460 IF FNn<8 ENDPROC
+5470 HN=D%?0*2^24+D%?1*65536+D%?2*256+D%?3+1
+5480 HB%=D%?5*65536+D%?6*256+D%?7
+5490 PRINT " Sectors    : ";FNd(HN);" (&";FNh(HN);")"
+5500 PRINT " Sector size: ";HB%;" bytes"
+5510 PRINT " Capacity   : ";FNd(INT(HN*HB%/1048576+.5));" MB"
+5520 IF HB%=512 PRINT " ADFS       : needs 512 in *SCSIMAP"'"              (r4 SCSIMAP builds)"
+5530 IF HB%<>256 AND HB%<>512 PRINT " ADFS       : needs a low-level format"'"              to 256 (F, then HDFORM)"
+5540 IF HN>&1FFFFF PRINT " ADFS uses  : the first &1FFFFF only"
+5550 ENDPROC
+5560 :
+5570 REM why the last command failed
+5580 DEF PROCwhy
+5590 IF ?&7A PROCshow(&72):ENDPROC
+5600 IF (?&7D AND 1)=0 PRINT "  No status byte":ENDPROC
+5610 IF (?&79 AND &3E)=0 PRINT "  Status OK, but only ";FNn;" data bytes":ENDPROC
+5620 IF (?&79 AND &3E)<>2 PRINT "  Status &";~?&79:ENDPROC
+5630 PROCq(3,18):PRINT "  Drive says: ";FNsense
+5640 ENDPROC
+5650 :
+5660 REM MODE SENSE, page 0: the block
+5670 REM descriptor holds the block size the
+5680 REM drive is set to (a MODE SELECT not yet
+5690 REM followed by a format shows up here)
+5700 DEF PROCmsense
+5710 LOCAL X%,J%,W%
+5720 PROCq(&1A,12):W%=FNn
+5730 IF NOT FNok OR W%<4 PRINT " Mode sense : failed":PROCwhy:ENDPROC
+5740 IF D%?2 AND &80 PRINT " Write prot : yes"
+5750 IF D%?3<8 OR W%<12 PRINT " Mode sense : no block descriptor":ENDPROC
+5760 X%=D%?9*65536+D%?10*256+D%?11:HM%=X%
+5770 J%=D%?5*65536+D%?6*256+D%?7
+5780 PRINT " Mode sense : ";X%;"-byte, ";:IF J% PRINT ;J%;" blocks" ELSE PRINT "all blocks"
+5790 IF HB% IF X%<>HB% PRINT "  Set to ";X%;" but formatted as ";HB%:PRINT "  (needs a low-level format)"
+5800 ENDPROC
+5810 :
+5820 REM a 6-byte command, no output
+5830 DEF PROCq(O%,L%)
+5840 C%?0=O%:C%?1=U%*32:C%?2=0:C%?3=0:C%?4=L%:C%?5=0
+5850 ?&77=6:PROCx(go)
+5860 ENDPROC
+5870 :
+5880 REM good status, and it got to bus free
+5890 DEF FNok
+5900 IF ?&7A<>0 OR (?&7D AND 1)=0 =FALSE
+5910 =(?&79 AND &3E)=0
+5920 :
+5930 DEF FNn=?&72+256*?&73
+5940 :
+5950 DEF FNsense
+5960 LOCAL W%,K%
+5970 W%=FNn
+5980 IF W%=0 ="no sense data"
+5990 REM SCSI-1 short form: &04 not ready,
+6000 REM &20 bad command, &25 bad LUN
+6010 IF (D%?0 AND &70)<>&70 =FNold(D%?0 AND &7F)
+6020 IF W%<3 ="sense &"+FNhx(D%?0)
+6030 K%=D%?2 AND 15
+6040 IF W%<14 =FNkey(K%)
+6050 =FNkey(K%)+" &"+FNhx(D%?12)+"/&"+FNhx(D%?13)
+6060 :
+6070 DEF FNkey(K%)
+6080 IF K%=0 ="no sense"
+6090 IF K%=1 ="recovered"
+6100 IF K%=2 ="not ready"
+6110 IF K%=3 ="medium error"
+6120 IF K%=4 ="hardware error"
+6130 IF K%=5 ="illegal request"
+6140 IF K%=6 ="unit attention"
+6150 IF K%=7 ="write protected"
+6160 IF K%=11 ="aborted"
+6170 ="key &"+STR$~K%
+6180 :
+6190 DEF FNold(E%)
+6200 IF E%=0 ="no error"
+6210 IF E%=2 ="not ready/no seek (&02)"
+6220 IF E%=4 ="not ready (&04)"
+6230 IF E%=&25 ="no such LUN (&25)"
+6240 IF E%=&20 ="bad command (&20)"
+6250 IF E%=&21 ="past the last sector (&21)"
+6260 ="error code &"+FNhx(E%)
+6270 :
+6280 DEF FNstr(O%,L%)
+6290 LOCAL S$,J%,E%
+6300 FOR J%=O% TO O%+L%-1:E%=D%?J%:IF E%<32 OR E%>126 E%=32
+6310 S$=S$+CHR$E%:NEXT
+6320 REPEAT E%=RIGHT$(S$,1)=" "
+6330 IF E% S$=LEFT$(S$,LEN S$-1)
+6340 UNTIL NOT E%
+6350 =S$
+6360 :
+6370 DEF FNhx(E%)=RIGHT$("0"+STR$~E%,2)
+6380 :
+6390 REM whole numbers up to 2^32, in decimal
+6400 REM and hex (STR$ obeys @% when its top
+6410 REM byte is set: &01000A00 is 10 digits)
+6420 DEF FNd(x)
+6430 LOCAL S%,S$
+6440 S%=@%:@%=&01000A00:S$=STR$x:@%=S%
+6450 =S$
+6460 :
+6470 DEF FNh(x)
+6480 LOCAL V%
+6490 V%=INT(x/65536)
+6500 IF V%=0 =STR$~x
+6510 =STR$~V%+RIGHT$("000"+STR$~(x-V%*65536),4)
+6520 :
+6530 REM ---- low-level format: MODE SELECT for
+6540 REM the sector size, then FORMAT UNIT,
+6550 REM waiting as long as it takes (BREAK to
+6560 REM give up)
+6570 DEF PROCfmt
+6580 LOCAL Z%,F%,J%,G%,T%
+6590 PROChd("Low-level format")
+6600 PRINT CHR$129;"ALL DATA ON THE DRIVE IS LOST"
+6610 VDU 23,1,1;0;0;0;:INPUT " Sector size (256 or 512) ";Z%:VDU 23,1,0;0;0;0;
+6620 IF Z%<>256 AND Z%<>512 PRINT " Not formatted":ENDPROC
+6630 PRINT " 1 Keep the drive's defect lists"
+6640 PRINT " 2 Drop the grown defect list"
+6650 PRINT " 3 Ignore all defect lists (last try)"
+6660 VDU 23,1,1;0;0;0;:INPUT " Which (1-3) ";F%:VDU 23,1,0;0;0;0;
+6670 IF F%<1 OR F%>3 PRINT " Not formatted":ENDPROC
+6680 IF NOT FNask("Erase the whole drive") ENDPROC
+6690 FOR J%=0 TO 11:D%?J%=0:NEXT:D%?3=8:D%?10=Z% DIV 256
+6700 PRINT " MODE SELECT, ";Z%;"-byte sectors"
+6710 PROCsel(&10):IF NOT FNok PROCsel(0)
+6720 G%=FNok:PROCres:IF NOT G% PRINT " Not formatted":ENDPROC
+6730 FOR J%=0 TO 9:C%?J%=0:D%?J%=0:NEXT
+6740 REM 2, 3: FmtData+CmpLst with an empty list;
+6750 REM 3 also sets FOV+DPRY in its header
+6760 IF F%=3 D%?1=&C0
+6770 C%?0=4:C%?1=U%*32 OR (&18 AND F%>1)
+6780 PRINT " FORMAT UNIT: can take an hour or"'" more. Don't press BREAK or switch off."
+6790 ?&7E=255:?&7F=255:?&82=-(F%>1):?&77=6
+6800 T%=TIME:PROCx(golong)
+6810 PRINT " Took ";(TIME-T%) DIV 6000;" minutes"
+6820 G%=FNok:PROCres
+6830 IF NOT G% ENDPROC
+6840 PRINT CHR$130;"Formatted.";CHR$135;"Run HDFORM next to"'" write the ADFS map and root directory."
+6850 PROCkey:CLS:PROChd("Drive summary"):PROCinfo
+6860 ENDPROC
+6870 :
+6880 REM MODE SELECT with page format bit P%
+6890 DEF PROCsel(P%)
+6900 LOCAL J%:FOR J%=0 TO 9:C%?J%=0:NEXT
+6910 C%?0=&15:C%?1=U%*32 OR P%:C%?4=12
+6920 ?&7E=0:?&7F=0:?&82=1:?&77=6:PROCx(golong)
+6930 ENDPROC
+6940 :
+6950 REM show the result, and the drive's
+6960 REM reason if it reported an error
+6970 DEF PROCres
+6980 PROCshow(&72)
+6990 IF ?&7A=0 AND (?&7D AND 1) IF (?&79 AND &3E)=2 PROCq(3,18):PRINT "  Drive says: ";FNsense
+7000 ENDPROC
+7010 REM ---- co-processor support ----
+7020 REM With a co-processor (tb%) the machine
+7030 REM code runs in the I/O processor: OSWORD
+7040 REM 6 puts it above OSHWM there, OSBYTE &88
+7050 REM (*CODE, through USERV) runs it, and
+7060 REM OSWORD 5 reads the results back. Zero
+7070 REM page &6E-&82, the command block and the
+7080 REM data are copied across each way, so the
+7090 REM rest of the program is the same either
+7100 REM way. Layout from ib% (OSHWM): code,
+7110 REM then at +&1A0 the entry (it counts its
+7120 REM runs at +&1D and logs each command at
+7130 REM +&700: end, bus status, command), +&200 zero page
+7140 REM image (+&1E target, +&20 saved zero
+7150 REM page), +&240 command, +&260 results 2,
+7160 REM +&300 data
+7170 DEF PROCtube
+7180 LOCAL A%,X%,Y%,I%
+7190 A%=&82:I%=(USR(&FFF4) AND &FFFF00) DIV 256:tb%=(I%<>&FFFF)
+7200 IF NOT tb% io%=M%:iD%=D%:iC%=C%:iR%=R1%:ENDPROC
+7210 DIM ow% 8,wb% 127,M0% 447:sn%=FALSE
+7220 A%=&B4:X%=0:Y%=255:ib%=USR(&FFF4) AND &FF00
+7230 io%=ib%:ie%=ib%+&1A0:iw%=ib%+&200:iC%=ib%+&240:iR%=ib%+&260:iD%=ib%+&300
+7240 uv%=FNpk(&200)+256*FNpk(&201)
+7250 FOR I%=4 TO 6 STEP 2:P%=ie%:O%=wb%
+7260 [OPT I%
+7270 INC iw%+&1D
+7280 LDX #&14
+7290 .e1 LDA &6E,X:STA iw%+&20,X:LDA iw%,X:STA &6E,X:DEX:BPL e1
+7300 JSR jv
+7310 LDA iw%+&1C:AND #&3F:TAX
+7320 LDA &7A:STA ib%+&700,X:LDA &7C:STA ib%+&740,X:LDA iC%:STA ib%+&780,X
+7330 INC iw%+&1C
+7340 LDX #&14
+7350 .e2 LDA &6E,X:STA iw%,X:LDA iw%+&20,X:STA &6E,X:DEX:BPL e2
+7360 RTS
+7370 .jv JMP (iw%+&1E)
+7380 ]:NEXT
+7390 FOR I%=0 TO O%-wb%-1:PROCpk(ie%+I%,wb%?I%):NEXT
+7400 PROCpk(iw%+&1C,0):PROCpk(iw%+&1D,0)
+7410 ENDPROC
+7420 :
+7430 REM run the machine code at E%
+7440 DEF PROCx(E%)
+7450 LOCAL A%,X%,Y%,I%,N%
+7460 IF NOT tb% CALL E%:ENDPROC
+7470 REM inputs only: delay, length, timeout,
+7480 REM data out flag; the command (and the
+7490 REM second one for go2)
+7500 PROCpk(iw%,?&6E):PROCpk(iw%+1,?&6F):PROCpk(iw%+9,?&77)
+7510 PROCpk(iw%+&10,?&7E):PROCpk(iw%+&11,?&7F):PROCpk(iw%+&14,?&82)
+7520 N%=9:IF E%=go2 N%=25
+7530 FOR I%=0 TO N%:PROCpk(iC%+I%,C%?I%):NEXT
+7540 IF ?&82 FOR I%=0 TO 63:PROCpk(iD%+I%,D%?I%):NEXT
+7550 PROCpk(iw%+&1E,E% AND 255):PROCpk(iw%+&1F,E% DIV 256)
+7560 PROCpk(&200,ie% AND 255):PROCpk(&201,ie% DIV 256)
+7570 A%=&88:X%=0:Y%=0:CALL &FFF4
+7580 PROCuv
+7590 REM results: &72-&7D
+7600 FOR I%=4 TO 15:?(&6E+I%)=FNpk(iw%+I%):NEXT
+7610 IF E%=go2 FOR I%=0 TO 11:R1%?I%=FNpk(iR%+I%):NEXT
+7620 N%=FNn:IF N%>1024 N%=1024
+7630 FOR I%=0 TO N%-1:D%?I%=FNpk(iD%+I%):NEXT
+7640 ENDPROC
+7650 :
+7660 REM USERV back as it was
+7670 DEF PROCuv
+7680 IF tb% PROCpk(&200,uv% AND 255):PROCpk(&201,uv% DIV 256)
+7690 ENDPROC
+7700 :
+7710 REM a byte of I/O processor memory
+7720 DEF FNpk(a%)
+7730 LOCAL A%,X%,Y%:IF NOT tb% THEN =?a%
+7740 !ow%=a% OR &FFFF0000:A%=5:X%=ow%:Y%=ow% DIV 256:CALL &FFF1:=ow%?4
+7750 :
+7760 DEF PROCpk(a%,v%)
+7770 LOCAL A%,X%,Y%:IF NOT tb% THEN ?a%=v%:ENDPROC
+7780 !ow%=a% OR &FFFF0000:ow%?4=v%:A%=6:X%=ow%:Y%=ow% DIV 256:CALL &FFF1
+7790 ENDPROC
+7800 :
+7810 :
+7820 REM what the BBC side logged: the last 16
+7830 REM commands, how often the code ran, and
+7840 REM whether the code in the BBC's memory is
+7850 REM still what was sent
+7860 DEF PROClog
+7870 LOCAL J%,N%,B%,F%,K%
+7880 IF NOT tb% PRINT " Only with a co-processor: without one"'" the code runs here directly.":ENDPROC
+7890 N%=FNpk(iw%+&1C):PRINT " Runs ";FNpk(iw%+&1D);", commands ";N%;" (both count to 255)"
+7900 PRINT CHR$131;"Last commands:";CHR$135;"cmd, end, bus"
+7910 J%=N%-16:IF J%<0 J%=0
+7920 FOR J%=J% TO N%-1:K%=J% AND 63:PRINT "  &";~FNpk(ib%+&780+K%);" end ";FNpk(ib%+&700+K%);" bus &";~FNpk(ib%+&740+K%);:IF J% MOD 2 PRINT ELSE PRINT TAB(20);
+7930 NEXT:IF N% MOD 2 PRINT
+7940 B%=0:F%=-1:FOR J%=0 TO L0%-1:IF FNpk(io%+J%)<>M%?J% B%=B%+1:IF F%<0 F%=J%
+7950 NEXT
+7960 PRINT " Code check: ";:IF B% PRINT CHR$129;B%;" bytes wrong, first +&";~F% ELSE PRINT "OK (";L0%;" bytes)"
+7970 PRINT " USERV &";~(FNpk(&200)+256*FNpk(&201));", entry &";~ie%;", OSHWM &";~ib%
+7980 PRINT " (end: 0 bus free, 1 timed out, 2 odd"'" phase, 3 bus busy, 4 no answer)"
+7990 ENDPROC

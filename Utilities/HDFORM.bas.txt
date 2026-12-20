@@ -7,8 +7,8 @@
 70 PRINT "ADFS hard drive formatter"'
 80 INPUT "Drive (0-3) ";D%
 90 IF D%<0 OR D%>3 PRINT "Drive 0-3 only":PROCquit
-100 PRINT "Drive ";D%;": ";:PROCinquiry
-105 PROCstart
+100 PRINT "Drive ";D%;":":PROCstart:PRINT "  ";:PROCinquiry
+105 REM PROCstart first: after a reset a drive's first command (here INQUIRY) can fail with unit attention
 106 PROCmode
 107 REM how ADFS maps the drive: from *SCSIMAP
 108 MP%=-1:W0%=FNpk(&20E)+256*FNpk(&20F):PROCpk(h%+&1F,0):PROCwv(h%):OSCLI "SCSIMAP":PROCwv(W0%):W0%=0:MP%=FNmap
@@ -22,9 +22,11 @@
 147 IF L%=512 AND MP%=0 PRINT "(Or *SCSIMAP ... 512 in ADFS r4 can"'"use 512-byte sectors as they are.)"
 150 IF F% PRINT "Needs a low-level format":PRINT "to 256-byte sectors."
 160 IF NOT F% AND NOT W% PRINT "Already 256-byte sectors.":F%=FNyes("Low-level format anyway")
+165 IF W% F%=FNyes("Low-level format anyway (512)")
 170 PRINT '"ALL DATA ON DRIVE ";D%;" WILL BE LOST."
 180 IF NOT FNyes("Continue") PROCquit
-190 IF F% PROCformat
+185 REM W% TRUE (-1): keep 512, else 256
+190 IF F% PROCformat(256*(1-W%))
 200 PROCsense:IF R% OR L%<>256 AND NOT W% PRINT "Drive isn't using 256-byte sectors":PROCquit
 210 S%=N%:IF S%=0 PRINT "Finding the size...":S%=FNfindsize
 220 IF S%>&1FFFFF S%=&1FFFFF:PRINT "Using the first &1FFFFF sectors"'"(ADFS limit)"
@@ -74,14 +76,17 @@
 545 R%=0
 550 ENDPROC
 565 :
-570 DEF PROCformat
-580 C%!0=&08000000:C%!4=0:C%!8=&00010000
+570 DEF PROCformat(Z%)
+575 REM block length in bytes 9-11 of the parameter list
+580 C%!0=&08000000:C%!4=0:C%!8=Z%*256
 590 PROCcmd(&15,&10,0,0,12,C%)
 600 IF R% PROCcmd(&15,0,0,0,12,C%)
-610 IF R% PRINT "Drive won't take 256-byte sectors":PROCquit
-620 PRINT "Formatting - this can take"'"several minutes..."
+610 IF R% PRINT "Drive won't take ";Z%;"-byte sectors":PROCquit
+620 PRINT "FORMAT UNIT: can take an hour or"'"more. Don't press BREAK or switch off."
+625 TM%=TIME
 630 PROCcmd(&04,0,0,0,0,C%)
-640 IF R% PRINT "Format failed, error &";~R%:PROCquit
+635 PRINT "Took ";(TIME-TM%) DIV 6000;" minutes"
+640 IF R% PRINT "Format failed, error &";~R%:PRINT "(SDIAG's F shows the drive's reason)":PROCquit
 650 ENDPROC
 660 :
 670 REM size by binary search
@@ -151,6 +156,7 @@
 1310 REM as ADFS 1.30 does, so any disc error
 1320 REM hangs ADFS. In SCSI-1 mode they send 4.
 1330 DEF PROCmode
+1335 LOCAL T%,G%
 1340 IF FNsense0 ENDPROC
 1350 PRINT '"This drive sends no error details"
 1360 PRINT "when ADFS asks for them, so any disc"
@@ -158,7 +164,6 @@
 1380 PRINT "SCSI-1 mode (saved in the drive)"
 1390 PRINT "fixes that."
 1400 IF NOT FNyes("Set SCSI-1 mode") PRINT "Left as it is."':ENDPROC
-1405 IF tb% PRINT "That needs the co-processor off."':ENDPROC
 1410 PRINT "HDFORM needs to reach the drive"
 1420 PRINT "directly for this."
 1430 INPUT "Adaptor (0=&FC40, 1=&FC44) ";ha%
@@ -167,12 +172,18 @@
 1460 ha%=&FC40+4*ha%:PROCasm
 1470 REM same drive as ADFS's? compare INQUIRY
 1480 PROCraw(&12,0,36)
-1490 IF ?&7A=4 PROCstuck
+1490 IF FNz(&A)=4 PROCstuck
 1495 IF FNrawok=FALSE PRINT "No reply there - nothing changed"':ENDPROC
-1500 r$="":FOR I%=8 TO 35:r$=r$+CHR$(raw%?I%):NEXT
+1500 r$="":FOR I%=8 TO 35:r$=r$+CHR$FNpk(rw%+I%):NEXT
 1510 IF r$<>inq$ PRINT "A different drive is there -":PRINT "nothing changed"':ENDPROC
 1520 PROCraw(&40,1,0)
 1530 IF FNrawok=FALSE PRINT "The drive refused the change.":PRINT "Use a jumper if it has one."':ENDPROC
+1532 REM saving the mode can keep the drive busy;
+1533 REM ADFS has no timeouts, so wait for it here
+1534 PRINT "Waiting for the drive..."
+1536 T%=TIME:REPEAT G%=TIME:REPEAT UNTIL TIME>G%+50:PROCraw(3,0,4):PROCraw(0,0,0):UNTIL FNrawok OR FNz(&A)=4 OR TIME>T%+1500
+1537 IF FNz(&A)=4 PROCstuck
+1538 IF NOT FNrawok PRINT "The drive isn't ready. Switch it off"'"and on, then run HDFORM again.":K%=FALSE:END
 1540 PROCcmd(3,0,0,0,4,B%):REM clear any unit attention
 1550 IF FNsense0 PRINT "Drive now in SCSI-1 mode."' ELSE PRINT "Changed, but still no error details."'
 1560 ENDPROC
@@ -189,58 +200,67 @@
 1670 REM a 6-byte (O%<&20) or 10-byte command
 1680 REM straight to the adaptor, with timeouts:
 1690 REM INQUIRY (len L%) or CHANGE DEFINITION
-1700 REM to SCSI-1, saved (V%=1)
+1700 REM to SCSI-1, saved (V%=1). With a
+1705 REM co-processor the code runs in the I/O
+1706 REM processor, called through USERV by
+1707 REM OSBYTE &88 (*CODE)
 1710 DEF PROCraw(O%,V%,L%)
-1720 LOCAL I%:FOR I%=0 TO 9:cdb%?I%=0:NEXT
-1730 cdb%?0=O%:cdb%?1=lun%*32
-1740 IF O%<&20 cdb%?4=L%:?&77=6 ELSE cdb%?2=V%:cdb%?3=1:?&77=10
-1750 CALL go
+1720 LOCAL I%,A%,X%,Y%,U%
+1730 PROCpk(cd%,O%):PROCpk(cd%+1,lun%*32):FOR I%=2 TO 9:PROCpk(cd%+I%,0):NEXT
+1740 IF O%<&20 PROCpk(cd%+4,L%):PROCpk(zp%+7,6) ELSE PROCpk(cd%+2,V%):PROCpk(cd%+3,1):PROCpk(zp%+7,10)
+1750 IF NOT tb% CALL go:ENDPROC
+1752 U%=FNpk(&200)+256*FNpk(&201):PROCpk(&200,io% AND 255):PROCpk(&201,io% DIV 256)
+1754 A%=&88:X%=0:Y%=0:CALL &FFF4
+1756 PROCpk(&200,U% AND 255):PROCpk(&201,U% DIV 256)
 1760 ENDPROC
 1770 :
 1780 DEF FNrawok
-1790 =?&7A=0 AND (?&7D AND 1)=1 AND ?&79=0
+1790 =FNz(&A)=0 AND (FNz(&D) AND 1)=1 AND FNz(9)=0
+1795 DEF FNz(n%)=FNpk(zp%+n%)
 1800 :
-1810 REM &72 data count, &76 command bytes sent,
-1820 REM &77 command length, &79 status, &7A end
-1830 REM (0 bus free, 1 timeout, 2 odd phase,
-1840 REM 3 busy, 4 no answer), &7B message,
-1850 REM &7C status reg, &7D 1 status 2 message
+1810 REM workspace at zp% (+&72 data count, &76
+1820 REM command bytes sent, &77 length, &79 status,
+1830 REM &7A end (0 bus free, 1 timeout, 2 odd
+1840 REM phase, 3 busy, 4 no answer), &7B message,
+1850 REM &7C status reg, &7D 1 status 2 message)
 1860 DEF PROCasm
-1870 LOCAL Q%:FOR Q%=0 TO 2 STEP 2
-1880 P%=code%
+1870 LOCAL Q%,N%:IF tb% io%=h%+&200:zp%=io%+&100:cd%=zp%+&10:rw%=zp%+&20 ELSE io%=code%:zp%=&70:cd%=cdb%:rw%=raw%
+1875 FOR Q%=4 TO 6 STEP 2
+1880 P%=io%:O%=code%
 1890 [OPT Q%
-1900 .go LDA #0:STA &72:STA &76:STA &7A:STA &7D
-1910 STA &74:STA &75
-1920 .s1 LDA ha%+1:STA &7C:AND #2:BEQ sfree
-1930 INC &74:BNE s1:INC &75:BNE s1:LDA #3:STA &7A:RTS
+1900 .go LDA #0:STA zp%+2:STA zp%+6:STA zp%+&A:STA zp%+&D
+1910 STA zp%+4:STA zp%+5
+1920 .s1 LDA ha%+1:STA zp%+&C:AND #2:BEQ sfree
+1930 INC zp%+4:BNE s1:INC zp%+5:BNE s1:LDA #3:STA zp%+&A:RTS
 1940 .sfree LDA #2^id%:STA ha%:STA ha%+2
-1950 LDA #0:STA &74:STA &75
+1950 LDA #0:STA zp%+4:STA zp%+5
 1960 .s2 LDA ha%+1:AND #2:BNE sok
-1970 INC &74:BNE s2:INC &75:BNE s2
-1980 LDA #0:STA ha%:LDA #4:STA &7A:RTS
+1970 INC zp%+4:BNE s2:INC zp%+5:BNE s2
+1980 LDA #0:STA ha%:LDA #4:STA zp%+&A:RTS
 1990 .sok LDX #0
-2000 .wait LDA #0:STA &74:STA &75
-2010 .w1 LDA ha%+1:STA &7C:AND #&22:CMP #2:BNE got
-2020 INC &74:BNE w1:INC &75:BNE w1
-2030 LDA #1:STA &7A:RTS
-2040 .got LDA &7C:AND #2:BNE busy:RTS
-2050 .busy LDA &7C:AND #&C1
+2000 .wait LDA #0:STA zp%+4:STA zp%+5
+2010 .w1 LDA ha%+1:STA zp%+&C:AND #&22:CMP #2:BNE got
+2020 INC zp%+4:BNE w1:INC zp%+5:BNE w1
+2030 LDA #1:STA zp%+&A:RTS
+2040 .got LDA zp%+&C:AND #2:BNE busy:RTS
+2050 .busy LDA zp%+&C:AND #&C1
 2060 CMP #&80:BEQ cmd
 2070 CMP #&40:BEQ din
 2080 CMP #&C0:BEQ stat
 2090 CMP #&C1:BEQ msg
 2100 CMP #0:BEQ dout
 2110 LDA #2:STA &7A:RTS
-2120 .cmd CPX &77:BCS extra
-2130 LDA cdb%,X:STA ha%:INX:STX &76:JMP wait
+2120 .cmd CPX zp%+7:BCS extra
+2130 LDA cd%,X:STA ha%:INX:STX zp%+6:JMP wait
 2140 .extra LDA #0:STA ha%:JMP wait
-2150 .din LDA ha%:LDY &72:CPY #64:BCS cnt
-2160 STA raw%,Y
-2170 .cnt INC &72:JMP wait
-2180 .stat LDA ha%:STA &79:LDA &7D:ORA #1:STA &7D:JMP wait
-2190 .msg LDA ha%:STA &7B:LDA &7D:ORA #2:STA &7D:JMP wait
+2150 .din LDA ha%:LDY zp%+2:CPY #64:BCS cnt
+2160 STA rw%,Y
+2170 .cnt INC zp%+2:JMP wait
+2180 .stat LDA ha%:STA zp%+9:LDA zp%+&D:ORA #1:STA zp%+&D:JMP wait
+2190 .msg LDA ha%:STA zp%+&B:LDA zp%+&D:ORA #2:STA zp%+&D:JMP wait
 2200 .dout LDA #0:STA ha%:JMP wait
-2210 ]:NEXT
+2210 ]:N%=O%-code%:NEXT
+2215 IF tb% FOR I%=0 TO N%-1:PROCpk(io%+I%,code%?I%):NEXT
 2220 ENDPROC
 2230 :
 2240 REM nothing answered: the adaptor keeps

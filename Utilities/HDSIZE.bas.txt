@@ -103,7 +103,7 @@
 1030 IF L%=512 AND MP%<>1 PRINT "Drive ";D%;" has 512-byte sectors:"'"map it with 512 (*SCSIMAP), or format"'"it to 256 with HDFORM":PROCquit
 1040 IF L%<>256 AND L%<>512 PRINT "Drive ";D%;" has ";L%;"-byte sectors:"'"format it to 256 with HDFORM":PROCquit
 1050 IF N%=0 N%=FNfindsize
-1060 IF N%>&1FFFFF N%=&1FFFFF
+1060 IF N%>&200000 N%=&200000:REM ADFS: sectors 0-&1FFFFF
 1070 PRINT "  ";N%;" sectors of ";L%;" bytes"
 1080 =N%
 1090 :

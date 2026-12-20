@@ -109,7 +109,7 @@
 1090 IF HB%=512 A$=CHR$131+"needs 512 in *SCSIMAP"
 1100 IF HB%=256 A$=CHR$130+"OK"
 1110 IF A$="" =CHR$129+"needs a format to 256"
-1120 IF HN>&1FFFFF A$=A$+CHR$135+"(first &1FFFFF)"
+1120 IF HN>&200000 A$=A$+CHR$135+"(first 512MB)"
 1130 =A$
 1140 :
 1150 REM ---- target ----
@@ -551,7 +551,7 @@
 5510 PRINT " Capacity   : ";FNd(INT(HN*HB%/1048576+.5));" MB"
 5520 IF HB%=512 PRINT " ADFS       : needs 512 in *SCSIMAP"'"              (r4 SCSIMAP builds)"
 5530 IF HB%<>256 AND HB%<>512 PRINT " ADFS       : needs a low-level format"'"              to 256 (F, then HDFORM)"
-5540 IF HN>&1FFFFF PRINT " ADFS uses  : the first &1FFFFF only"
+5540 IF HN>&200000 PRINT " ADFS uses  : the first 512MB only"
 5550 ENDPROC
 5560 :
 5570 REM why the last command failed

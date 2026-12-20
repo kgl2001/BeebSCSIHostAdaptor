@@ -19,7 +19,7 @@
 136 IF L%>0 PRINT "Sector size ";L%;" bytes";:IF MP%=1 PRINT " (mapped with 512)" ELSE PRINT
 140 PROCio(8,0,1):IF R% PRINT "Can't read sector 0: error &";~R%:PROCquit
 150 SZ%=B%?&FC+B%?&FD*256+B%?&FE*65536
-160 IF SZ%<8 OR SZ%>&1FFFFF PRINT "No ADFS map on drive ";D%;" (format it"'"with HDFORM first)":PROCquit
+160 IF SZ%<8 OR SZ%>&200000 PRINT "No ADFS map on drive ";D%;" (format it"'"with HDFORM first)":PROCquit
 170 PRINT "ADFS size: &";~SZ%;" sectors"
 180 PRINT "Sectors 0-6 hold the map and root"
 190 PRINT "directory. Starting at 7 keeps the"

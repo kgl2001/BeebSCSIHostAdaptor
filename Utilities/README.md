@@ -11,6 +11,7 @@ adaptor. They run on a BBC Micro or Master 128.
 | HDSIZE | Checks the disc size in an ADFS free space map against the drive, and corrects it |
 | HDSCAN | Finds every SCSI device on every host adaptor |
 | SCSIDIAG | Sends SCSI commands straight to a drive, bypassing ADFS |
+| SCSITRC | Traces a drive's replies to ADFS's commands, phase by phase |
 | HDTEST | Destructive write/read test of a drive through ADFS |
 | RDTEST | Read stress test through ADFS |
 
@@ -29,7 +30,7 @@ ADFS-multi-target.
   emulator, Gotek or similar. DFS names are limited to seven characters,
   so SCSIDIAG is called **SDIAG** on the disc. It also holds a short
   40-column `README`: `*TYPE README` (CTRL-N first to page it).
-- `HDFORM`, `HDCOPY`, `HDCLONE`, `HDSIZE`, `HDSCAN`, `HDTEST`, `SCSIDIAG`, `RDTEST`: the tokenised BASIC programs, with `.inf`
+- `HDFORM`, `HDCOPY`, `HDCLONE`, `HDSIZE`, `HDSCAN`, `HDTEST`, `SCSIDIAG`, `SCSITRC`, `RDTEST`: the tokenised BASIC programs, with `.inf`
   files for transfer tools.
 - `README`, `README.inf`: that short README as it is on the disc (CR line
   endings); `README.txt` is the same text with normal line endings, to
@@ -41,7 +42,8 @@ ADFS-multi-target.
 
 Load with `CHAIN "HDFORM"` (or `CHAIN "HDCOPY"`, `CHAIN "HDCLONE"`,
 `CHAIN "HDSIZE"`, `CHAIN "HDSCAN"`, `CHAIN "HDTEST"`, `CHAIN "SDIAG"`,
-`CHAIN "RDTEST"`). They all run with or without a 6502 co-processor.
+`CHAIN "SCSITRC"`, `CHAIN "RDTEST"`). They all run with or without a 6502
+co-processor, except SCSITRC, which needs the co-processor turned off.
 
 ## HDFORM
 
@@ -341,6 +343,46 @@ A raw command that ends in a check condition says so, and points to
 Commands show the bytes sent and received, and the bus state. If no drive
 answers at that SCSI ID, it says so; press BREAK before using ADFS again,
 as the adaptor is still trying to select it.
+
+## SCSITRC
+
+Shows, phase by phase, how a drive answers the commands ADFS sends, in
+particular REQUEST SENSE. It was written to find why a Seagate ST39173
+hung ADFS at BREAK while spinning up (see below). It talks to the
+adaptor directly and runs only in the BBC itself: with a co-processor
+it stops and asks for it to be turned off.
+
+It asks for the adaptor (0-3), SCSI ID and LUN, then sends these
+commands in turn, pausing after each for a key:
+
+1. READ sector 0 (2 sectors)
+2. REQUEST SENSE, length 0 (what Acorn's ADFS sends)
+3. READ again
+4. REQUEST SENSE, length 4 (what the r5 ADFS builds with SENSE_LEN4 send)
+5. READ again
+6. REQUEST SENSE, length 18 (the full sense data: ASC and ASCQ)
+
+It then offers to send START UNIT and repeat READ and REQUEST SENSE
+(length 0), to see the drive once it's ready.
+
+For each command it lists the bus phases in order (command, data in, data
+out, status, message in, message out), with the bytes in each (up to 18
+shown), and how long the drive took where it kept the BBC waiting. It
+ends at bus free. Unlike ADFS, every wait has a limit (about 10 seconds,
+or 50 for START UNIT), so a drive that stops answering is shown as a
+TIMEOUT, with the bus status, instead of hanging the BBC. A drive that
+doesn't answer the selection is reported too; press BREAK before using
+ADFS, as the adaptor is still trying to select it.
+
+**What to look for:** ADFS reads exactly four bytes after REQUEST SENSE,
+whatever it asked for, then the status and message. SCSI-1 reads length 0
+as four bytes; SCSI-2 reads it as none. A drive whose REQUEST SENSE with
+length 0 goes straight to the status phase with no data in would hang
+Acorn's ADFS after any error. For example, the Seagate ST39173, set to
+SCSI-1 but still stopped or spinning up, sent no data for length 0,
+`70 00 02 00` (not ready) for length 4, and ASC/ASCQ 04 02 (needs START
+UNIT) for length 18; once ready, length 0 gave four bytes. BeebSCSI and
+Pi1MHz send four bytes for any length.
 
 ## HDTEST
 

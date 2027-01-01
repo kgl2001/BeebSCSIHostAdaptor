@@ -3,7 +3,7 @@ SCSI UTILITIES FOR THE BBC MICRO
 For the BBC SCSI host adaptor (and
 Pi1MHz/BeebSCSI) with ADFS. CHAIN any
 of them. All run with or without a 6502
-co-processor.
+co-processor, except SCSITRC.
 
 Check a new drive's sector size before
 ADFS uses it (HDSCAN or SDIAG). ADFS
@@ -28,6 +28,13 @@ SDIAG   SCSIDIAG: talks to a drive
         low-level format. T: target,
         X: expert tests and the
         co-processor log.
+
+SCSITRC Traces a drive's replies to
+        READ, REQUEST SENSE (length 0,
+        4 and 18) and START UNIT,
+        phase by phase, each wait
+        limited. For a drive that hangs
+        ADFS. Co-processor off first.
 
 HDFORM  Prepares a drive for ADFS:
         SCSI-1 mode if needed, optional

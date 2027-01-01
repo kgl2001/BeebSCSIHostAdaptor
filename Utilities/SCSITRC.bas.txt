@@ -1,0 +1,118 @@
+10 REM SCSITRC: a drive's replies to ADFS's
+20 REM commands, phase by phase. I/O
+30 REM processor only. Every wait has a 10s
+40 REM limit, and bus free ends a command.
+50 MODE 7:PRINT "SCSITRC - SCSI bus trace"'
+60 A%=&82:IF (USR&FFF4 AND &FFFF00)<>&FFFF00 PRINT "Turn the co-processor off first.":END
+70 INPUT "Adaptor (0-3) ",HA%:INPUT "SCSI ID (0-7) ",ID%:INPUT "LUN (0-7) ",LU%
+80 H%=&FC40+4*(HA% AND 3):DIM C% 15,L% 4100,code 400
+90 PROCasm:PRINT
+100 PROCt("READ sector 0, 2 sectors",8,2,14)
+110 PROCt("REQUEST SENSE length 0",3,0,14)
+115 PROCt("READ again",8,2,14)
+120 PROCt("REQUEST SENSE length 4",3,4,14)
+125 PROCt("READ again",8,2,14)
+130 PROCt("REQUEST SENSE length 18",3,18,14)
+140 PRINT "Send START UNIT, then repeat (Y/N)? ";
+150 REPEAT K$=GET$:UNTIL INSTR("YyNn",K$):PRINT K$
+160 IF K$="N" OR K$="n" END
+170 PROCt("START UNIT",&1B,1,70)
+180 PROCt("READ sector 0, 2 sectors",8,2,14)
+190 PROCt("REQUEST SENSE length 0",3,0,14)
+210 END
+220 :
+230 REM run one 6-byte command (op O%, byte 4
+240 REM N%), wait limit T% x 0.7s, show trace
+250 DEF PROCt(T$,O%,N%,T%)
+260 LOCAL I%,E%
+270 FOR I%=0 TO 15:C%?I%=0:NEXT
+280 C%?0=O%:C%?1=LU%*32:C%?4=N%:?&7F=T%
+290 PRINT CHR$131;T$
+300 CALL go:E%=(?&72+256*?&73)
+310 PROCshow(E%)
+320 PRINT CHR$130;"Press a key";:K$=GET$:PRINT CHR$13;SPC(14)
+330 ENDPROC
+340 :
+350 REM entries: status/event, byte, wait
+360 REM (2 bytes, units of about 2.8ms)
+370 DEF PROCshow(E%)
+380 LOCAL I%,S%,B%,W%,P%,N%,G%,W0%,A$
+390 P%=-1
+400 FOR I%=0 TO E%-1
+410 S%=L%?(I%*4):B%=L%?(I%*4+1):W%=L%?(I%*4+2)+256*L%?(I%*4+3)
+420 G%=S%<&FC AND P%=(S% AND &C1) AND W%<4
+430 IF G% N%=N%+1:IF N%<=18 A$=A$+" "+FNh(B%)
+440 IF G% GOTO 480
+450 IF P%>=0 PROCline(P%,N%,A$,W0%)
+460 P%=-1:IF S%>=&FC PROCevent(S%,B%,W%):GOTO 480
+470 P%=S% AND &C1:N%=1:A$=" "+FNh(B%):W0%=W%
+480 NEXT
+490 IF P%>=0 PROCline(P%,N%,A$,W0%)
+500 IF E%=0 PRINT " (nothing logged)"
+510 ENDPROC
+520 :
+530 DEF PROCline(P%,N%,A$,W%)
+540 PRINT " ";FNph(P%);:IF N%>1 PRINT " ";N%;" bytes";
+550 PRINT ":";A$;:IF N%>18 PRINT "...";
+560 IF W%>=4 PRINT " (";W%*28 DIV 10;"ms)" ELSE PRINT
+570 ENDPROC
+575 :
+580 DEF PROCevent(S%,B%,W%)
+590 IF S%=&FF PRINT " bus free";:IF W%>=4 PRINT " (";W%*28 DIV 10;"ms)" ELSE PRINT
+600 IF S%=&FE PRINT CHR$129;"TIMEOUT: BSY held, no REQ for"'"  ";W%*28 DIV 10;"ms, status &";FNh(B%)
+610 IF S%=&FD PRINT CHR$129;"No answer to selection (&";FNh(B%);")"
+620 IF S%=&FC PRINT " bus was busy before selection (&";FNh(B%);")"
+630 ENDPROC
+640 :
+650 DEF FNph(S%)
+660 IF S%=&80 ="command"
+670 IF S%=0 ="data out"
+680 IF S%=&40 ="data in"
+690 IF S%=&C0 ="status"
+700 IF S%=&C1 ="message in"
+710 IF S%=&81 ="message out"
+720 ="phase &"+FNh(S%)
+730 :
+740 DEF FNh(E%)=RIGHT$("0"+STR$~E%,2)
+750 :
+760 REM &70/71 log pointer, &72/73 count,
+770 REM &74-76 wait, &78 command byte, &7C
+780 REM status, &7F wait limit
+790 DEF PROCasm
+800 LOCAL Q%
+810 FOR Q%=0 TO 2 STEP 2
+820 P%=code
+830 [OPT Q%
+840 .go LDA #L% MOD 256:STA &70:LDA #L% DIV 256:STA &71
+850 LDA #0:STA &72:STA &73:STA &78:STA &74:STA &75:STA &76
+860 .f1 LDA H%+1:AND #2:BEQ free
+870 INC &74:BNE f1:INC &75:LDA &75:CMP #&60:BNE f1
+880 LDA #&FC:LDX H%+1:JSR log
+890 .free LDA #2^ID%:STA H%:STA H%+2
+900 LDA #0:STA &74:STA &75:STA &76
+910 .s2 LDA H%+1:AND #2:BNE wait
+920 INC &74:BNE s2:INC &75:LDA &75:CMP #&40:BNE s2
+930 LDA #0:STA H%:LDA #&FD:LDX H%+1:JMP log
+940 .wait LDA #0:STA &74:STA &75:STA &76
+950 .w1 LDA H%+1:STA &7C:AND #&22:CMP #2:BNE got
+960 INC &74:BNE w1:INC &75:BNE w1:INC &76:LDA &76:CMP &7F:BNE w1
+970 LDA #&FE:LDX &7C:JMP log
+980 .got LDA &7C:AND #2:BNE req
+990 LDA #&FF:LDX #0:JMP log
+1000 .req LDA &7C:AND #&C1
+1010 CMP #&80:BEQ cmd
+1020 CMP #0:BEQ dout
+1030 CMP #&81:BEQ msgo
+1040 LDX H%:JMP lg2
+1050 .cmd LDX &78:LDA C%,X:STA H%:INX:STX &78:TAX:JMP lg2
+1060 .dout LDA #0:STA H%:TAX:JMP lg2
+1070 .msgo LDA #8:STA H%:TAX
+1080 .lg2 LDA &7C:JSR log:LDA &73:CMP #4:BCC wait:RTS
+1090 .log LDY #0:STA (&70),Y:TXA:INY:STA (&70),Y
+1100 LDA &75:INY:STA (&70),Y:LDA &76:INY:STA (&70),Y
+1110 LDA &70:CLC:ADC #4:STA &70:BCC l2:INC &71
+1120 .l2 INC &72:BNE l3:INC &73
+1130 .l3 RTS
+1140 ]
+1150 NEXT
+1160 ENDPROC

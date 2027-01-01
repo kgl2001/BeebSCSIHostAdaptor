@@ -89,13 +89,15 @@ SCSI-2 drives to SCSI-1 mode.
 
 ## Utilities
 
-The [`Utilities`](Utilities/) folder has four BBC BASIC programs, also on
-a DFS disc image (`SCSIUtils.ssd`):
+The [`Utilities`](Utilities/) folder has BBC BASIC programs, also on a
+DFS disc image (`SCSIUtils.ssd`), among them:
 
 - **HDFORM:** prepares a drive for ADFS.
 - **HDCOPY:** copies a whole ADFS drive, or a directory tree, to another,
   keeping attributes and titles.
 - **SCSIDIAG:** sends SCSI commands straight to a drive, bypassing ADFS.
+- **SCSITRC:** traces a drive's replies to ADFS's commands, phase by
+  phase, to find why a drive hangs ADFS.
 - **RDTEST:** read stress test through ADFS.
 
 See the README there for details.
